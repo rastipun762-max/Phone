@@ -1,0 +1,34 @@
+<resources>
+    <string name="app_name">Pro Edu</string>
+    <string name="developer_credit">Developed by Pro Edu</string>
+    <string name="default_region_label">United States (en-US)</string>
+    <string name="default_timezone_label">America/New_York</string>
+    <string name="quick_settings_title">Quick Settings</string>
+    <string name="notifications_title">Notifications</string>
+    <string name="no_notifications">No active notifications</string>
+    <string name="clear_all">Clear all</string>
+    <string name="frame_mode_framed">Device Frame</string>
+    <string name="frame_mode_fullscreen">Full Screen</string>
+    <string name="orientation_portrait">Portrait</string>
+    <string name="orientation_landscape">Landscape</string>
+    <string name="screen_locked_hint">Device sleeping • Press Power button or tap to wake</string>
+    <string name="nav_back">Back</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_recents">Recent Apps</string>
+    <string name="power_button_desc">Power Button</string>
+    <string name="volume_up_desc">Volume Up</string>
+    <string name="volume_down_desc">Volume Down</string>
+    <string name="camera_app_title">Camera</string>
+    <string name="gallery_app_title">Gallery</string>
+    <string name="camera_simulation_badge">SIMULATION MODE</string>
+    <string name="camera_shutter_desc">Capture photo</string>
+    <string name="camera_flip_desc">Switch camera lens</string>
+    <string name="camera_gallery_desc">Open gallery review</string>
+    <string name="theme_toggle_desc">Switch between Dark and Light theme</string>
+    <string name="theme_dark_label">Dark</string>
+    <string name="theme_light_label">Light</string>
+    <string name="roblox_app_title">Roblox Games</string>
+    <string name="roblox_arcade_subtitle">Arcade &amp; Roblox.com</string>
+    <string name="play_store_title">Play Store</string>
+    <string name="play_store_subtitle">Pro Edu Store &amp; Play Web</string>
+</resources>

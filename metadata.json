@@ -1,0 +1,6 @@
+{
+  "name": "Pro Edu",
+  "description": "Pro Edu Complete Smartphone Simulator built with Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
