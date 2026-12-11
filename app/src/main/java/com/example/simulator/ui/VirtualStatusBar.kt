@@ -24,12 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AirplanemodeActive
+import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SettingsEthernet
-import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.SignalWifiOff
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VpnLock
@@ -47,6 +49,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -81,6 +84,11 @@ fun VirtualStatusBar(
     contentColor: Color,
     onPullDownShade: () -> Unit,
     onBatteryClick: () -> Unit = onPullDownShade,
+    isAirplaneMode: Boolean = false,
+    isBluetoothEnabled: Boolean = false,
+    isFlashlightEnabled: Boolean = false,
+    onShadeDragDelta: ((Float) -> Unit)? = null,
+    onShadeDragEnd: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -89,23 +97,41 @@ fun VirtualStatusBar(
             .defaultMinSize(minHeight = 36.dp)
             .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
             .clickable(onClick = onPullDownShade)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    if (dragAmount > 14f) {
-                        onPullDownShade()
+            .pointerInput(onShadeDragDelta, onShadeDragEnd) {
+                var cumulativeDrag = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { cumulativeDrag = 0f },
+                    onVerticalDrag = { _, dragAmount ->
+                        cumulativeDrag += dragAmount
+                        if (onShadeDragDelta != null) {
+                            onShadeDragDelta(dragAmount)
+                        } else if (dragAmount > 14f) {
+                            onPullDownShade()
+                        }
+                    },
+                    onDragEnd = {
+                        onShadeDragEnd?.invoke(cumulativeDrag)
+                        cumulativeDrag = 0f
+                    },
+                    onDragCancel = {
+                        onShadeDragEnd?.invoke(0f)
+                        cumulativeDrag = 0f
                     }
-                }
+                )
             }
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 15.dp, vertical = 6.dp)
+            .semantics {
+                contentDescription = "Status bar, $clockTime, ${network.label}, Battery ${battery.levelPercent}%. Tap or pull down for Quick Settings"
+            }
             .testTag("virtual_status_bar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Left cluster: Live time + active notification icons + DND
+        // Left cluster: Live time + DND + Flashlight + active notification badges
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
                 text = clockTime,
@@ -113,6 +139,7 @@ fun VirtualStatusBar(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 12.sp,
+                letterSpacing = (-0.2).sp,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Clip,
@@ -128,6 +155,17 @@ fun VirtualStatusBar(
                 )
             }
 
+            if (isFlashlightEnabled) {
+                Icon(
+                    imageVector = Icons.Rounded.FlashlightOn,
+                    contentDescription = "Flashlight active",
+                    tint = StatusWarningAmber,
+                    modifier = Modifier
+                        .size(13.dp)
+                        .testTag("status_bar_flashlight")
+                )
+            }
+
             if (notifications.isNotEmpty()) {
                 val visibleNotifs = notifications.take(2)
                 visibleNotifs.forEach { notif ->
@@ -140,14 +178,14 @@ fun VirtualStatusBar(
                     Icon(
                         imageVector = icon,
                         contentDescription = notif.title,
-                        tint = contentColor.copy(alpha = 0.88f),
-                        modifier = Modifier.size(13.dp)
+                        tint = contentColor.copy(alpha = 0.86f),
+                        modifier = Modifier.size(12.dp)
                     )
                 }
                 if (notifications.size > 2) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(5.dp)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primary)
                     )
@@ -160,25 +198,47 @@ fun VirtualStatusBar(
             Spacer(modifier = Modifier.width(34.dp))
         }
 
-        // Right cluster: VPN badge + Wi-Fi / Cellular / Offline + Real Battery Gauge
+        // Right cluster: Bluetooth + VPN + Airplane / Wi-Fi Arcs / 5G Bars + Real Battery Gauge
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End)
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.End)
         ) {
-            if (network.isVpnActive) {
+            if (isBluetoothEnabled && !isAirplaneMode) {
+                Icon(
+                    imageVector = Icons.Rounded.Bluetooth,
+                    contentDescription = "Bluetooth on",
+                    tint = contentColor.copy(alpha = 0.80f),
+                    modifier = Modifier
+                        .size(13.dp)
+                        .testTag("status_bar_bluetooth")
+                )
+            }
+
+            if (network.isVpnActive && !isAirplaneMode) {
                 Icon(
                     imageVector = Icons.Rounded.VpnLock,
                     contentDescription = "VPN active",
                     tint = StatusOnlineGreen,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(13.dp)
                 )
             }
 
-            NetworkSignalIcon(
-                network = network,
-                contentColor = contentColor
-            )
+            if (isAirplaneMode) {
+                Icon(
+                    imageVector = Icons.Rounded.AirplanemodeActive,
+                    contentDescription = "Airplane Mode active",
+                    tint = StatusWarningAmber,
+                    modifier = Modifier
+                        .size(15.dp)
+                        .testTag("status_bar_airplane")
+                )
+            } else {
+                NetworkSignalCluster(
+                    network = network,
+                    contentColor = contentColor
+                )
+            }
 
             BatteryStatusIndicator(
                 battery = battery,
@@ -191,18 +251,11 @@ fun VirtualStatusBar(
 }
 
 @Composable
-private fun NetworkSignalIcon(
+private fun NetworkSignalCluster(
     network: NetworkStatus,
     contentColor: Color
 ) {
-    val icon = when (network.transportType) {
-        NetworkTransportType.WIFI -> Icons.Rounded.Wifi
-        NetworkTransportType.CELLULAR -> Icons.Rounded.SignalCellularAlt
-        NetworkTransportType.ETHERNET -> Icons.Rounded.SettingsEthernet
-        NetworkTransportType.VPN -> Icons.Rounded.VpnLock
-        NetworkTransportType.OFFLINE -> Icons.Rounded.SignalWifiOff
-    }
-    val tint by animateColorAsState(
+    val activeTint by animateColorAsState(
         targetValue = when {
             !network.isConnected -> StatusOfflineRed
             !network.isValidated -> StatusWarningAmber
@@ -210,25 +263,149 @@ private fun NetworkSignalIcon(
         },
         label = "network_tint"
     )
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.testTag("status_bar_network")
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .semantics {
+                contentDescription = "Network: ${network.label}, signal ${network.signalLevel} of 4 bars"
+            }
+            .testTag("status_bar_network")
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = "Network: ${network.label}",
-            tint = tint,
-            modifier = Modifier.size(15.dp)
+        when (network.transportType) {
+            NetworkTransportType.WIFI -> {
+                WifiSignalArcsIcon(
+                    signalLevel = if (network.isConnected) network.signalLevel.coerceIn(1, 4) else 0,
+                    isValidated = network.isValidated,
+                    tint = activeTint
+                )
+                // Subtle standby cellular signal bars for authentic smartphone status bar density
+                CellularSignalBarsIcon(
+                    signalLevel = 4,
+                    tint = contentColor.copy(alpha = 0.72f),
+                    badgeText = null
+                )
+            }
+            NetworkTransportType.CELLULAR -> {
+                CellularSignalBarsIcon(
+                    signalLevel = if (network.isConnected) network.signalLevel.coerceIn(1, 4) else 0,
+                    tint = activeTint,
+                    badgeText = "5G"
+                )
+            }
+            NetworkTransportType.ETHERNET -> {
+                Icon(
+                    imageVector = Icons.Rounded.SettingsEthernet,
+                    contentDescription = "Ethernet connected",
+                    tint = activeTint,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            NetworkTransportType.VPN -> {
+                WifiSignalArcsIcon(
+                    signalLevel = network.signalLevel.coerceIn(1, 4),
+                    isValidated = network.isValidated,
+                    tint = activeTint
+                )
+            }
+            NetworkTransportType.OFFLINE -> {
+                Icon(
+                    imageVector = Icons.Rounded.SignalWifiOff,
+                    contentDescription = network.label,
+                    tint = activeTint.copy(alpha = 0.90f),
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WifiSignalArcsIcon(
+    signalLevel: Int,
+    isValidated: Boolean,
+    tint: Color
+) {
+    val dimTint = tint.copy(alpha = 0.26f)
+    Canvas(modifier = Modifier.size(width = 16.dp, height = 13.dp)) {
+        val strokeWidth = 1.45.dp.toPx()
+        val centerX = size.width / 2f
+        val baseY = size.height * 0.88f
+
+        // Base dot (level >= 1)
+        drawCircle(
+            color = if (signalLevel >= 1) tint else dimTint,
+            radius = 1.25.dp.toPx(),
+            center = Offset(centerX, baseY)
         )
-        Text(
-            text = network.label,
-            color = tint.copy(alpha = 0.9f),
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false
-        )
+
+        // 3 concentric Wi-Fi signal arcs (levels 2, 3, 4)
+        val radii = listOf(size.height * 0.34f, size.height * 0.58f, size.height * 0.82f)
+        radii.forEachIndexed { idx, radius ->
+            val active = signalLevel >= (idx + 2)
+            drawArc(
+                color = if (active) tint else dimTint,
+                startAngle = -135f,
+                sweepAngle = 90f,
+                useCenter = false,
+                topLeft = Offset(centerX - radius, baseY - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            )
+        }
+
+        // Amber caution dot if connected without validated internet
+        if (signalLevel > 0 && !isValidated) {
+            drawCircle(
+                color = StatusWarningAmber,
+                radius = 1.9.dp.toPx(),
+                center = Offset(size.width - 2.dp.toPx(), size.height - 2.dp.toPx())
+            )
+        }
+    }
+}
+
+@Composable
+private fun CellularSignalBarsIcon(
+    signalLevel: Int,
+    tint: Color,
+    badgeText: String?
+) {
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        if (badgeText != null) {
+            Text(
+                text = badgeText,
+                color = tint,
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+        val dimTint = tint.copy(alpha = 0.25f)
+        Canvas(modifier = Modifier.size(width = 13.dp, height = 11.dp)) {
+            val barCount = 4
+            val gap = 1.3.dp.toPx()
+            val barWidth = (size.width - gap * (barCount - 1)) / barCount
+            val heights = listOf(0.32f, 0.54f, 0.76f, 1.0f)
+
+            for (i in 0 until barCount) {
+                val barH = size.height * heights[i]
+                val x = i * (barWidth + gap)
+                val y = size.height - barH
+                drawRoundRect(
+                    color = if (signalLevel >= i + 1) tint else dimTint,
+                    topLeft = Offset(x, y),
+                    size = Size(barWidth, barH),
+                    cornerRadius = CornerRadius(1.dp.toPx(), 1.dp.toPx())
+                )
+            }
+        }
     }
 }
 
@@ -281,11 +458,11 @@ fun BatteryStatusIndicator(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 3.dp, vertical = 2.dp)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
             .semantics { contentDescription = accessibilityLabel }
             .testTag("status_bar_battery")
     ) {

@@ -15,6 +15,58 @@ enum class HomeGridDensity(
     }
 }
 
+enum class HomeGridSizePreset(
+    val columns: Int,
+    val rows: Int,
+    val label: String,
+    val subtitle: String
+) {
+    COZY_3X4(3, 4, "3×4", "Cozy & spacious"),
+    CLASSIC_4X4(4, 4, "4×4", "Classic balanced"),
+    BALANCED_4X5(4, 5, "4×5", "Standard phone"),
+    COMPACT_5X5(5, 5, "5×5", "Dense grid"),
+    ULTRA_5X6(5, 6, "5×6", "Maximum apps");
+
+    val capacity: Int
+        get() = columns * rows
+
+    companion object {
+        fun matching(columns: Int, rows: Int): HomeGridSizePreset? =
+            entries.firstOrNull { it.columns == columns && it.rows == rows }
+    }
+}
+
+enum class HomeIconPack(
+    val label: String,
+    val subtitle: String
+) {
+    CLASSIC_SQUIRCLE("Classic", "Vibrant gradient squircles"),
+    CIRCLE_PIXEL("Pixel Round", "Clean circular badges"),
+    MATERIAL_MONET("Material You", "Adaptive tonal themed"),
+    GLASS_FROST("Frosted Glass", "Translucent glass & glow"),
+    NEON_DARK("Neon Cyber", "Obsidian core & neon rim"),
+    MINIMAL_OUTLINE("Minimal Mono", "Crisp monochrome outline");
+
+    companion object {
+        fun fromName(name: String?): HomeIconPack =
+            entries.firstOrNull { it.name == name } ?: CLASSIC_SQUIRCLE
+    }
+}
+
+enum class HomeIconSize(
+    val label: String,
+    val scaleFactor: Float
+) {
+    SMALL("Small", 0.88f),
+    MEDIUM("Standard", 1.0f),
+    LARGE("Large", 1.12f);
+
+    companion object {
+        fun fromName(name: String?): HomeIconSize =
+            entries.firstOrNull { it.name == name } ?: MEDIUM
+    }
+}
+
 enum class HomeWidgetType(
     val title: String,
     val subtitle: String,
@@ -63,12 +115,20 @@ data class HomeQuickTask(
 
 data class HomeScreenLayoutState(
     val gridColumns: Int = 4,
+    val gridRows: Int = 5,
     val showIconLabels: Boolean = true,
+    val iconPack: HomeIconPack = HomeIconPack.CLASSIC_SQUIRCLE,
+    val iconSize: HomeIconSize = HomeIconSize.MEDIUM,
     val widgets: List<HomeWidgetPlacement> = defaultWidgets,
     val gridApps: List<VirtualAppId> = defaultGridApps,
     val dockApps: List<VirtualAppId> = defaultDockApps,
     val quickTasks: List<HomeQuickTask> = defaultQuickTasks
 ) {
+    val maxGridSlots: Int
+        get() = (gridColumns.coerceIn(HomeLayoutReducer.MIN_COLUMNS, HomeLayoutReducer.MAX_COLUMNS) *
+            gridRows.coerceIn(HomeLayoutReducer.MIN_ROWS, HomeLayoutReducer.MAX_ROWS))
+            .coerceAtMost(HomeLayoutReducer.MAX_GRID_APPS)
+
     companion object {
         val defaultWidgets: List<HomeWidgetPlacement> = listOf(
             HomeWidgetPlacement(HomeWidgetType.CLOCK_THEME, isCompact = false),
@@ -104,18 +164,43 @@ data class HomeScreenLayoutState(
 object HomeLayoutReducer {
     const val MIN_COLUMNS = 3
     const val MAX_COLUMNS = 5
-    const val MAX_GRID_APPS = 20
+    const val MIN_ROWS = 4
+    const val MAX_ROWS = 6
+    const val MAX_GRID_APPS = 22
     const val MAX_DOCK_APPS = 5
     const val MAX_QUICK_TASKS = 6
 
-    fun setGridColumns(state: HomeScreenLayoutState, columns: Int): HomeScreenLayoutState =
-        state.copy(gridColumns = columns.coerceIn(MIN_COLUMNS, MAX_COLUMNS))
+    fun setGridColumns(state: HomeScreenLayoutState, columns: Int): HomeScreenLayoutState {
+        val clamped = columns.coerceIn(MIN_COLUMNS, MAX_COLUMNS)
+        val updated = state.copy(gridColumns = clamped)
+        return updated.copy(gridApps = updated.gridApps.take(updated.maxGridSlots))
+    }
+
+    fun setGridRows(state: HomeScreenLayoutState, rows: Int): HomeScreenLayoutState {
+        val clamped = rows.coerceIn(MIN_ROWS, MAX_ROWS)
+        val updated = state.copy(gridRows = clamped)
+        return updated.copy(gridApps = updated.gridApps.take(updated.maxGridSlots))
+    }
+
+    fun applyGridPreset(state: HomeScreenLayoutState, preset: HomeGridSizePreset): HomeScreenLayoutState {
+        val updated = state.copy(
+            gridColumns = preset.columns.coerceIn(MIN_COLUMNS, MAX_COLUMNS),
+            gridRows = preset.rows.coerceIn(MIN_ROWS, MAX_ROWS)
+        )
+        return updated.copy(gridApps = updated.gridApps.take(updated.maxGridSlots))
+    }
+
+    fun setIconPack(state: HomeScreenLayoutState, pack: HomeIconPack): HomeScreenLayoutState =
+        state.copy(iconPack = pack)
+
+    fun setIconSize(state: HomeScreenLayoutState, size: HomeIconSize): HomeScreenLayoutState =
+        state.copy(iconSize = size)
 
     fun toggleIconLabels(state: HomeScreenLayoutState): HomeScreenLayoutState =
         state.copy(showIconLabels = !state.showIconLabels)
 
     fun addAppToGrid(state: HomeScreenLayoutState, appId: VirtualAppId): HomeScreenLayoutState {
-        if (appId in state.gridApps || state.gridApps.size >= MAX_GRID_APPS) return state
+        if (appId in state.gridApps || state.gridApps.size >= state.maxGridSlots) return state
         return state.copy(gridApps = state.gridApps + appId)
     }
 
@@ -228,7 +313,7 @@ object HomeLayoutReducer {
         state: HomeScreenLayoutState,
         installedIds: Set<VirtualAppId>
     ): HomeScreenLayoutState = state.copy(
-        gridApps = state.gridApps.filter { it in installedIds }.distinct().take(MAX_GRID_APPS),
+        gridApps = state.gridApps.filter { it in installedIds }.distinct().take(state.maxGridSlots),
         dockApps = state.dockApps.filter { it in installedIds }.distinct().take(MAX_DOCK_APPS)
     )
 
@@ -241,20 +326,24 @@ object HomeLayoutReducer {
             "${task.id}~${if (task.isDone) "1" else "0"}~$safeText"
         }
         return listOf(
-            "v1",
+            "v2",
             state.gridColumns.coerceIn(MIN_COLUMNS, MAX_COLUMNS).toString(),
             if (state.showIconLabels) "1" else "0",
             widgetsPart,
             gridPart,
             dockPart,
-            tasksPart
+            tasksPart,
+            state.gridRows.coerceIn(MIN_ROWS, MAX_ROWS).toString(),
+            state.iconPack.name,
+            state.iconSize.name
         ).joinToString("|")
     }
 
     fun decode(raw: String?): HomeScreenLayoutState {
         if (raw.isNullOrBlank()) return HomeScreenLayoutState()
         val parts = raw.split("|")
-        if (parts.size < 6 || parts[0] != "v1") return HomeScreenLayoutState()
+        val version = parts.firstOrNull()
+        if (parts.size < 6 || (version != "v1" && version != "v2")) return HomeScreenLayoutState()
 
         val columns = parts[1].toIntOrNull()?.coerceIn(MIN_COLUMNS, MAX_COLUMNS) ?: 4
         val showLabels = parts[2] != "0"
@@ -271,12 +360,30 @@ object HomeLayoutReducer {
             }.distinctBy { it.type }
         }
 
+        val rows = if (version == "v2" && parts.size >= 8) {
+            parts[7].toIntOrNull()?.coerceIn(MIN_ROWS, MAX_ROWS) ?: 5
+        } else {
+            5
+        }
+        val iconPack = if (version == "v2" && parts.size >= 9) {
+            HomeIconPack.fromName(parts[8])
+        } else {
+            HomeIconPack.CLASSIC_SQUIRCLE
+        }
+        val iconSize = if (version == "v2" && parts.size >= 10) {
+            HomeIconSize.fromName(parts[9])
+        } else {
+            HomeIconSize.MEDIUM
+        }
+
+        val maxSlots = (columns * rows).coerceAtMost(MAX_GRID_APPS)
+
         val gridApps = if (parts[4].isBlank()) {
             emptyList()
         } else {
             parts[4].split(",").mapNotNull { name ->
                 VirtualAppId.entries.firstOrNull { it.name == name }
-            }.distinct().take(MAX_GRID_APPS)
+            }.distinct().take(maxSlots)
         }
 
         val dockApps = if (parts[5].isBlank()) {
@@ -303,7 +410,10 @@ object HomeLayoutReducer {
 
         return HomeScreenLayoutState(
             gridColumns = columns,
+            gridRows = rows,
             showIconLabels = showLabels,
+            iconPack = iconPack,
+            iconSize = iconSize,
             widgets = widgets,
             gridApps = gridApps,
             dockApps = dockApps,

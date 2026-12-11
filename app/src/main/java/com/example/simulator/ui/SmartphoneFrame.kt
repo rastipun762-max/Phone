@@ -94,6 +94,7 @@ import com.example.simulator.model.SmartphoneUiState
 import com.example.simulator.model.VirtualAppId
 import com.example.simulator.model.VirtualModal
 import com.example.simulator.settings.BatterySettings
+import com.example.simulator.settings.WallpaperOption
 import com.example.ui.theme.BezelButtonMetal
 import com.example.ui.theme.BezelInnerObsidian
 import com.example.ui.theme.BezelOuterDark
@@ -158,6 +159,12 @@ fun SmartphoneShellScreen(
     onClearAllRecentApps: () -> Unit = {},
     onUpdateHomeLayout: (String, (HomeScreenLayoutState) -> HomeScreenLayoutState) -> Unit = { _, _ -> },
     onResetHomeLayout: () -> Unit = {},
+    onSelectWallpaper: (WallpaperOption) -> Unit = {},
+    onToggleWifi: () -> Unit = {},
+    onToggleBluetooth: () -> Unit = {},
+    onToggleFlashlight: () -> Unit = {},
+    onToggleAirplaneMode: () -> Unit = {},
+    onOpenSettingsFromShade: () -> Unit = onOpenBatterySettings,
     calendarEvents: List<VirtualCalendarEvent> = emptyList(),
     modifier: Modifier = Modifier
 ) {
@@ -280,6 +287,13 @@ fun SmartphoneShellScreen(
                         onClearAllRecentApps = onClearAllRecentApps,
                         onUpdateHomeLayout = onUpdateHomeLayout,
                         onResetHomeLayout = onResetHomeLayout,
+                        onSelectWallpaper = onSelectWallpaper,
+                        onToggleWifi = onToggleWifi,
+                        onToggleBluetooth = onToggleBluetooth,
+                        onToggleFlashlight = onToggleFlashlight,
+                        onToggleAirplaneMode = onToggleAirplaneMode,
+                        onOpenSettingsFromShade = onOpenSettingsFromShade,
+                        onPressPower = onPressPower,
                         onVolumeUp = onVolumeUp,
                         onVolumeDown = onVolumeDown,
                         calendarEvents = calendarEvents,
@@ -385,6 +399,13 @@ fun SmartphoneShellScreen(
                                     onClearAllRecentApps = onClearAllRecentApps,
                                     onUpdateHomeLayout = onUpdateHomeLayout,
                                     onResetHomeLayout = onResetHomeLayout,
+                                    onSelectWallpaper = onSelectWallpaper,
+                                    onToggleWifi = onToggleWifi,
+                                    onToggleBluetooth = onToggleBluetooth,
+                                    onToggleFlashlight = onToggleFlashlight,
+                                    onToggleAirplaneMode = onToggleAirplaneMode,
+                                    onOpenSettingsFromShade = onOpenSettingsFromShade,
+                                    onPressPower = onPressPower,
                                     onVolumeUp = onVolumeUp,
                                     onVolumeDown = onVolumeDown,
                                     calendarEvents = calendarEvents,
@@ -654,6 +675,13 @@ private fun VirtualScreenContent(
     onClearAllRecentApps: () -> Unit = {},
     onUpdateHomeLayout: (String, (HomeScreenLayoutState) -> HomeScreenLayoutState) -> Unit = { _, _ -> },
     onResetHomeLayout: () -> Unit = {},
+    onSelectWallpaper: (WallpaperOption) -> Unit = {},
+    onToggleWifi: () -> Unit = {},
+    onToggleBluetooth: () -> Unit = {},
+    onToggleFlashlight: () -> Unit = {},
+    onToggleAirplaneMode: () -> Unit = {},
+    onOpenSettingsFromShade: () -> Unit = onOpenBatterySettings,
+    onPressPower: () -> Unit = {},
     onVolumeUp: () -> Unit = {},
     onVolumeDown: () -> Unit = {},
     calendarEvents: List<VirtualCalendarEvent> = emptyList(),
@@ -675,6 +703,8 @@ private fun VirtualScreenContent(
     val hostView = LocalView.current
     val feedback = LocalSimulatorFeedback.current
     var viewportWidthPx by remember { mutableFloatStateOf(360f) }
+    var viewportHeightPx by remember { mutableFloatStateOf(640f) }
+    var shadePullFraction by remember { mutableStateOf<Float?>(null) }
 
     val latestState by rememberUpdatedState(state)
     val latestOnBack by rememberUpdatedState(onVirtualBack)
@@ -777,11 +807,11 @@ private fun VirtualScreenContent(
             .testTag("virtual_display")
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Dynamic Virtual Status Bar
+            // Dynamic Realistic Virtual Status Bar with continuous pull-down tracking
             VirtualStatusBar(
                 clockTime = state.clockTimeFormatted,
                 notifications = state.notifications,
-                network = state.network,
+                network = state.effectiveNetwork,
                 battery = state.battery,
                 batterySettings = state.batterySettings,
                 isDoNotDisturb = state.isDoNotDisturb,
@@ -789,9 +819,28 @@ private fun VirtualScreenContent(
                 contentColor = statusContentColor,
                 onPullDownShade = onPullDownShade,
                 onBatteryClick = { onOpenModal(VirtualModal.BATTERY_INSPECTOR) },
+                isAirplaneMode = state.isAirplaneMode,
+                isBluetoothEnabled = state.isBluetoothEnabled,
+                isFlashlightEnabled = state.isFlashlightEnabled,
+                onShadeDragDelta = { deltaY ->
+                    if (state.isScreenAwake) {
+                        val travelPx = (viewportHeightPx * 0.52f).coerceAtLeast(180f)
+                        val base = shadePullFraction ?: if (state.isShadeExpanded) 1f else 0f
+                        shadePullFraction = (base + deltaY / travelPx).coerceIn(0f, 1f)
+                    }
+                },
+                onShadeDragEnd = { cumulativeDrag ->
+                    val current = shadePullFraction
+                    if (current != null && state.isScreenAwake) {
+                        val shouldExpand = current >= 0.24f || cumulativeDrag > 42f
+                        feedback?.trigger(FeedbackCue.GESTURE_COMMIT, hostView)
+                        onSetShadeExpanded(shouldExpand)
+                    }
+                    shadePullFraction = null
+                },
                 modifier = Modifier.background(
-                    if (state.isDarkDisplay) BezelInnerObsidian.copy(alpha = 0.65f)
-                    else Color.White.copy(alpha = 0.80f)
+                    if (state.isDarkDisplay) BezelInnerObsidian.copy(alpha = 0.72f)
+                    else Color.White.copy(alpha = 0.86f)
                 )
             )
 
@@ -800,7 +849,10 @@ private fun VirtualScreenContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { viewportWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+                    .onSizeChanged {
+                        viewportWidthPx = it.width.toFloat().coerceAtLeast(1f)
+                        viewportHeightPx = it.height.toFloat().coerceAtLeast(1f)
+                    }
             ) {
                 val homeParallaxScale = if (hasForegroundLayer && upwardProgress > 0f) {
                     0.95f + 0.05f * upwardProgress
@@ -828,6 +880,7 @@ private fun VirtualScreenContent(
                     onClearAllRecentApps = onClearAllRecentApps,
                     onUpdateHomeLayout = onUpdateHomeLayout,
                     onResetHomeLayout = onResetHomeLayout,
+                    onSelectWallpaper = onSelectWallpaper,
                     onToggleBatterySaver = onToggleBatterySaver,
                     onOpenUrlInChrome = onOpenUrlInChrome,
                     onVolumeUp = onVolumeUp,
@@ -929,13 +982,17 @@ private fun VirtualScreenContent(
                         onDismiss = onCloseAppDrawer,
                         installedAppIds = state.installedAppIds,
                         removableAppIds = removableAppIds,
-                        onDeleteApp = onDeleteApp
+                        onDeleteApp = onDeleteApp,
+                        iconPack = state.homeLayout.iconPack
                     )
 
                     QuickSettingsShade(
                         visible = state.isShadeExpanded,
                         state = state,
-                        onDismissShade = { onSetShadeExpanded(false) },
+                        onDismissShade = {
+                            shadePullFraction = null
+                            onSetShadeExpanded(false)
+                        },
                         onToggleOrientation = onToggleOrientation,
                         onToggleDisplayTheme = onToggleDisplayTheme,
                         onToggleTimeFormat = onToggleTimeFormat,
@@ -946,7 +1003,28 @@ private fun VirtualScreenContent(
                         onUpdateBrightness = onUpdateBrightness,
                         onOpenInspector = { onOpenModal(VirtualModal.STATUS_INSPECTOR) },
                         onDismissNotification = onDismissNotification,
-                        onClearAllNotifications = onClearAllNotifications
+                        onClearAllNotifications = onClearAllNotifications,
+                        onToggleWifi = onToggleWifi,
+                        onToggleBluetooth = onToggleBluetooth,
+                        onToggleFlashlight = onToggleFlashlight,
+                        onToggleAirplaneMode = onToggleAirplaneMode,
+                        onOpenSettings = onOpenSettingsFromShade,
+                        onPressPower = onPressPower,
+                        pullProgress = shadePullFraction,
+                        onHandleDragDelta = { deltaY ->
+                            val travelPx = (viewportHeightPx * 0.52f).coerceAtLeast(180f)
+                            val base = shadePullFraction ?: 1f
+                            shadePullFraction = (base + deltaY / travelPx).coerceIn(0f, 1f)
+                        },
+                        onHandleDragEnd = { totalDrag ->
+                            val current = shadePullFraction ?: 1f
+                            val shouldDismiss = current < 0.72f || totalDrag < -42f
+                            if (shouldDismiss) {
+                                feedback?.trigger(FeedbackCue.GESTURE_COMMIT, hostView)
+                                onSetShadeExpanded(false)
+                            }
+                            shadePullFraction = null
+                        }
                     )
 
                     if (state.activeModal != VirtualModal.NONE) {

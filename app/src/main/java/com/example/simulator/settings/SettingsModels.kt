@@ -6,11 +6,17 @@ import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.RegionalConfig
 
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.ObsidianWallpaperBottom
+import com.example.ui.theme.ObsidianWallpaperMid
+import com.example.ui.theme.ObsidianWallpaperTop
+
 enum class WallpaperOption(
     val id: String,
     val label: String,
     val subtitle: String,
-    @DrawableRes val drawableRes: Int?
+    @DrawableRes val drawableRes: Int?,
+    val gradientColors: List<Color> = emptyList()
 ) {
     AURORA(
         id = "aurora",
@@ -34,7 +40,36 @@ enum class WallpaperOption(
         id = "obsidian",
         label = "Obsidian",
         subtitle = "Minimalist OLED dark",
-        drawableRes = null
+        drawableRes = null,
+        gradientColors = listOf(ObsidianWallpaperTop, ObsidianWallpaperMid, ObsidianWallpaperBottom)
+    ),
+    SUNSET_SOLAR(
+        id = "sunset_solar",
+        label = "Solar Dusk",
+        subtitle = "Warm coral amber glow",
+        drawableRes = null,
+        gradientColors = listOf(Color(0xFFE11D48), Color(0xFFF97316), Color(0xFF1E1B4B))
+    ),
+    CYBER_VIOLET(
+        id = "cyber_violet",
+        label = "Cyber Violet",
+        subtitle = "Neon indigo & prism",
+        drawableRes = null,
+        gradientColors = listOf(Color(0xFF0F172A), Color(0xFF5B21B6), Color(0xFFEC4899))
+    ),
+    SAKURA_MIST(
+        id = "sakura_mist",
+        label = "Sakura Mist",
+        subtitle = "Soft quartz & sky silk",
+        drawableRes = null,
+        gradientColors = listOf(Color(0xFFF472B6), Color(0xFFA78BFA), Color(0xFF38BDF8))
+    ),
+    FOREST_SLATE(
+        id = "forest_slate",
+        label = "Pine Slate",
+        subtitle = "Deep alpine teal mist",
+        drawableRes = null,
+        gradientColors = listOf(Color(0xFF064E3B), Color(0xFF0D9488), Color(0xFF0F172A))
     );
 
     companion object {
@@ -229,6 +264,7 @@ object RegionOptions {
 
 enum class SettingsSubScreen(val title: String) {
     MAIN("Settings"),
+    HOME_PERSONALIZATION("Home Screen & Icons"),
     REGION_LOCALE("Region & Locale"),
     WALLPAPER_DISPLAY("Wallpaper & Display"),
     BATTERY("Battery & Power"),

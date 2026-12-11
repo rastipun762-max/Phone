@@ -106,6 +106,7 @@ import com.example.R
 import com.example.simulator.apps.VirtualCalendarEvent
 import com.example.simulator.model.AppCatalog
 import com.example.simulator.model.DeviceOrientation
+import com.example.simulator.model.HomeIconPack
 import com.example.simulator.model.HomeLayoutReducer
 import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.NavigationMode
@@ -115,12 +116,10 @@ import com.example.simulator.model.VirtualAppId
 import com.example.simulator.model.VirtualModal
 import com.example.simulator.settings.BatteryPercentagePosition
 import com.example.simulator.settings.BatterySettings
+import com.example.simulator.settings.WallpaperOption
 import com.example.ui.theme.AppIconRed
 import com.example.ui.theme.BezelInnerObsidian
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.ObsidianWallpaperBottom
-import com.example.ui.theme.ObsidianWallpaperMid
-import com.example.ui.theme.ObsidianWallpaperTop
 import com.example.ui.theme.PhoneScreenScrimDark
 import com.example.ui.theme.PhoneScreenScrimLight
 import com.example.ui.theme.ProEduSky
@@ -147,6 +146,7 @@ fun VirtualHomeScreen(
     onClearAllRecentApps: () -> Unit = {},
     onUpdateHomeLayout: (String, (HomeScreenLayoutState) -> HomeScreenLayoutState) -> Unit = { _, _ -> },
     onResetHomeLayout: () -> Unit = {},
+    onSelectWallpaper: (WallpaperOption) -> Unit = {},
     onToggleBatterySaver: () -> Unit = {},
     onOpenUrlInChrome: (String) -> Unit = {},
     onVolumeUp: () -> Unit = {},
@@ -168,18 +168,14 @@ fun VirtualHomeScreen(
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
     val layout = state.homeLayout
-    val visibleGridApps = remember(layout.gridApps, state.installedAppIds) {
-        layout.gridApps.filter { it in state.installedAppIds }
+    val visibleGridApps = remember(layout.gridApps, layout.maxGridSlots, state.installedAppIds) {
+        layout.gridApps.filter { it in state.installedAppIds }.take(layout.maxGridSlots)
     }
     val visibleDockApps = remember(layout.dockApps, state.installedAppIds) {
         layout.dockApps.filter { it in state.installedAppIds }
     }
     val columns = layout.gridColumns.coerceIn(HomeLayoutReducer.MIN_COLUMNS, HomeLayoutReducer.MAX_COLUMNS)
-    val gridIconBoxSize: Dp = when (columns) {
-        3 -> 54.dp
-        5 -> 42.dp
-        else -> 48.dp
-    }
+    val gridIconBoxSize: Dp = computeHomeGridIconSize(columns, layout.iconSize)
 
     Box(
         modifier = modifier
@@ -196,30 +192,11 @@ fun VirtualHomeScreen(
                 }
             }
     ) {
-        // Wallpaper Background (responds live to Settings selection)
-        val wallpaperDrawable = state.selectedWallpaper.drawableRes
-        if (wallpaperDrawable != null) {
-            Image(
-                painter = painterResource(id = wallpaperDrawable),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                ObsidianWallpaperTop,
-                                ObsidianWallpaperMid,
-                                ObsidianWallpaperBottom
-                            )
-                        )
-                    )
-            )
-        }
+        // Wallpaper Background (responds live to Settings & Home Customizer selection)
+        WallpaperBackgroundLayer(
+            option = state.selectedWallpaper,
+            modifier = Modifier.fillMaxSize()
+        )
 
         // Adaptive readability scrim
         Box(
@@ -573,8 +550,8 @@ fun VirtualHomeScreen(
                 }
 
                 // Customizable Multi-Column App Launcher Grid
-                val gridCells: List<VirtualAppId?> = remember(visibleGridApps, isEditMode) {
-                    if (isEditMode && visibleGridApps.size < HomeLayoutReducer.MAX_GRID_APPS) {
+                val gridCells: List<VirtualAppId?> = remember(visibleGridApps, isEditMode, layout.maxGridSlots) {
+                    if (isEditMode && visibleGridApps.size < layout.maxGridSlots) {
                         visibleGridApps + null
                     } else {
                         visibleGridApps
@@ -606,7 +583,9 @@ fun VirtualHomeScreen(
                                     val app = AppCatalog.byId(slotAppId)
                                     HomeGridAppIconTile(
                                         app = app,
+                                        iconPack = layout.iconPack,
                                         iconSize = gridIconBoxSize,
+                                        isDarkDisplay = isDark,
                                         labelColor = primaryText,
                                         showLabel = layout.showIconLabels,
                                         isEditMode = isEditMode,
@@ -657,7 +636,7 @@ fun VirtualHomeScreen(
                             .weight(1f)
                             .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(50))
-                            .clickable { customizerTab = HomeCustomizerTab.WIDGETS }
+                            .clickable { customizerTab = HomeCustomizerTab.STYLE }
                             .testTag("home_customize_button")
                     ) {
                         Row(
@@ -768,6 +747,8 @@ fun VirtualHomeScreen(
                         val app = AppCatalog.byId(dockAppId)
                         HomeDockAppIcon(
                             app = app,
+                            iconPack = layout.iconPack,
+                            isDarkDisplay = isDark,
                             isEditMode = isEditMode,
                             onClick = {
                                 if (isEditMode) {
@@ -792,11 +773,11 @@ fun VirtualHomeScreen(
                     // Always-accessible App Drawer Button pinned to the Dock
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
-                        shape = RoundedCornerShape(16.dp),
+                        shape = iconShapeForPack(layout.iconPack, 48.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(iconShapeForPack(layout.iconPack, 48.dp))
                             .clickable(onClick = onOpenAppDrawer)
                             .semantics { contentDescription = "Open App Drawer (${state.installedAppIds.size} apps)" }
                             .testTag("open_app_drawer_button")
@@ -814,13 +795,16 @@ fun VirtualHomeScreen(
             }
         }
 
-        // Home Customizer Studio Overlay (Widgets, Grid & Apps, Dock)
+        // Home Customizer Studio Overlay (Style, Widgets, Grid & Apps, Dock)
         val activeCustomizerTab = customizerTab
         if (activeCustomizerTab != null) {
             HomeCustomizerOverlay(
                 layout = layout,
                 installedAppIds = state.installedAppIds,
                 initialTab = activeCustomizerTab,
+                selectedWallpaper = state.selectedWallpaper,
+                isDarkDisplay = isDark,
+                onSelectWallpaper = onSelectWallpaper,
                 onUpdateLayout = onUpdateHomeLayout,
                 onResetLayout = onResetHomeLayout,
                 onDismiss = { customizerTab = null }
@@ -1022,7 +1006,9 @@ fun VirtualHomeScreen(
 @Composable
 private fun HomeGridAppIconTile(
     app: VirtualAppDescriptor,
+    iconPack: HomeIconPack,
     iconSize: Dp,
+    isDarkDisplay: Boolean,
     labelColor: Color,
     showLabel: Boolean,
     isEditMode: Boolean,
@@ -1064,40 +1050,14 @@ private fun HomeGridAppIconTile(
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(
-                    width = if (isSelected) 2.dp else 1.dp,
-                    color = when {
-                        isSelected -> MaterialTheme.colorScheme.primary
-                        isEditMode -> Color.White.copy(alpha = 0.45f)
-                        else -> Color.White.copy(alpha = 0.22f)
-                    }
-                ),
-                tonalElevation = 4.dp,
-                modifier = Modifier.size(iconSize)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    app.accentColor,
-                                    app.accentColor.copy(alpha = 0.78f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = app.icon,
-                        contentDescription = app.name,
-                        tint = Color.White,
-                        modifier = Modifier.size(iconSize * 0.52f)
-                    )
-                }
-            }
+            StyledAppIconSurface(
+                app = app,
+                iconPack = iconPack,
+                iconSize = iconSize,
+                isDarkDisplay = isDarkDisplay,
+                isSelected = isSelected,
+                isEditMode = isEditMode
+            )
 
             if (isEditMode) {
                 Box(
@@ -1197,6 +1157,8 @@ private fun HomeAddAppGridTile(
 @Composable
 private fun HomeDockAppIcon(
     app: VirtualAppDescriptor,
+    iconPack: HomeIconPack,
+    isDarkDisplay: Boolean,
     isEditMode: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
@@ -1218,7 +1180,7 @@ private fun HomeDockAppIcon(
         modifier = Modifier
             .scale(scale)
             .size(48.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(iconShapeForPack(iconPack, 48.dp))
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = androidx.compose.material3.ripple(),
@@ -1227,33 +1189,13 @@ private fun HomeDockAppIcon(
             )
             .testTag("home_dock_app_${app.id.name.lowercase()}")
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
-            tonalElevation = 4.dp,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(
-                                app.accentColor,
-                                app.accentColor.copy(alpha = 0.78f)
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = app.icon,
-                    contentDescription = app.name,
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
-                )
-            }
-        }
+        StyledAppIconSurface(
+            app = app,
+            iconPack = iconPack,
+            iconSize = 48.dp,
+            isDarkDisplay = isDarkDisplay,
+            isEditMode = isEditMode
+        )
 
         if (isEditMode) {
             Box(

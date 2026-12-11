@@ -186,7 +186,9 @@ class MainActivity : ComponentActivity() {
                             onUpdateSoundProfile = viewModel::updateSoundProfile,
                             onUpdateBatterySettings = viewModel::updateBatterySettings,
                             onRunNetworkDiagnostics = viewModel::runNetworkDiagnostics,
-                            onResetAllDefaults = viewModel::resetAllSettingsToDefaults
+                            onResetAllDefaults = viewModel::resetAllSettingsToDefaults,
+                            onUpdateHomeLayout = viewModel::updateHomeLayout,
+                            onResetHomeLayout = viewModel::resetHomeLayout
                         )
                     },
                     calculatorContent = {
@@ -231,6 +233,12 @@ class MainActivity : ComponentActivity() {
                     onClearAllRecentApps = viewModel::clearAllRecentApps,
                     onUpdateHomeLayout = viewModel::updateHomeLayout,
                     onResetHomeLayout = viewModel::resetHomeLayout,
+                    onSelectWallpaper = viewModel::selectWallpaper,
+                    onToggleWifi = viewModel::toggleWifi,
+                    onToggleBluetooth = viewModel::toggleBluetooth,
+                    onToggleFlashlight = viewModel::toggleFlashlight,
+                    onToggleAirplaneMode = viewModel::toggleAirplaneMode,
+                    onOpenSettingsFromShade = viewModel::openSettingsFromShade,
                     calendarEvents = virtualAppsUiState.calendarEvents
                 )
             }

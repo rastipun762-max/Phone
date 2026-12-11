@@ -9,10 +9,15 @@ import com.example.simulator.model.AppCatalog
 import com.example.simulator.model.AppCategory
 import com.example.simulator.model.BatteryStatus
 import com.example.simulator.model.DeviceOrientation
+import com.example.simulator.model.HomeGridSizePreset
+import com.example.simulator.model.HomeIconPack
+import com.example.simulator.model.HomeIconSize
 import com.example.simulator.model.HomeLayoutReducer
 import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.HomeWidgetType
 import com.example.simulator.model.NavigationMode
+import com.example.simulator.model.NetworkStatus
+import com.example.simulator.model.NetworkTransportType
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
 import com.example.simulator.calculator.AngleUnit
@@ -105,6 +110,31 @@ class ExampleUnitTest {
         assertNull(state.activeAppId)
         assertTrue(state.isDarkDisplay)
         assertFalse(state.copy(isDarkDisplay = !state.isDarkDisplay).isDarkDisplay)
+        assertTrue(state.isWifiEnabled)
+        assertTrue(state.isBluetoothEnabled)
+        assertFalse(state.isFlashlightEnabled)
+        assertFalse(state.isAirplaneMode)
+
+        val liveWifi = NetworkStatus(
+            isConnected = true,
+            isValidated = true,
+            transportType = NetworkTransportType.WIFI,
+            label = "Wi-Fi",
+            signalLevel = 4,
+            downlinkMbps = 320
+        )
+        val connectedState = state.copy(network = liveWifi)
+        assertEquals(liveWifi, connectedState.effectiveNetwork)
+
+        val wifiDisabled = connectedState.copy(isWifiEnabled = false)
+        assertFalse(wifiDisabled.effectiveNetwork.isConnected)
+        assertEquals("Wi-Fi Off", wifiDisabled.effectiveNetwork.label)
+        assertEquals(0, wifiDisabled.effectiveNetwork.signalLevel)
+
+        val airplaneState = connectedState.copy(isAirplaneMode = true)
+        assertFalse(airplaneState.effectiveNetwork.isConnected)
+        assertEquals("Airplane Mode", airplaneState.effectiveNetwork.label)
+        assertEquals(NetworkTransportType.OFFLINE, airplaneState.effectiveNetwork.transportType)
     }
 
     @Test
@@ -176,12 +206,18 @@ class ExampleUnitTest {
 
     @Test
     fun settingsModels_provideWallpapersPresetsAndUsDefaults() {
+        assertEquals(8, WallpaperOption.entries.size)
         assertEquals(WallpaperOption.AURORA, WallpaperOption.fromId(null))
         assertEquals(WallpaperOption.HORIZON, WallpaperOption.fromId("horizon"))
         assertEquals(WallpaperOption.EMERALD, WallpaperOption.fromId("emerald"))
         assertEquals(WallpaperOption.OBSIDIAN, WallpaperOption.fromId("obsidian"))
+        assertEquals(WallpaperOption.SUNSET_SOLAR, WallpaperOption.fromId("sunset_solar"))
+        assertEquals(WallpaperOption.CYBER_VIOLET, WallpaperOption.fromId("cyber_violet"))
+        assertEquals(WallpaperOption.SAKURA_MIST, WallpaperOption.fromId("sakura_mist"))
+        assertEquals(WallpaperOption.FOREST_SLATE, WallpaperOption.fromId("forest_slate"))
         assertNotNull(WallpaperOption.AURORA.drawableRes)
         assertNull(WallpaperOption.OBSIDIAN.drawableRes)
+        assertTrue(WallpaperOption.entries.all { it.drawableRes != null || it.gradientColors.size >= 2 })
 
         val usPreset = RegionOptions.presets.first { it.id == "us" }
         assertEquals("US", usPreset.region.countryCode)
@@ -855,10 +891,48 @@ class ExampleUnitTest {
         val toggledTask = HomeLayoutReducer.toggleQuickTask(withTask, withTask.quickTasks.first().id)
         assertEquals(!withTask.quickTasks.first().isDone, toggledTask.quickTasks.first().isDone)
 
-        // Serialization encode / decode round-trip
-        val encoded = HomeLayoutReducer.encode(toggledTask)
+        // Grid rows, presets, icon packs & icon scale
+        assertEquals(6, HomeIconPack.entries.size)
+        assertEquals(5, HomeGridSizePreset.entries.size)
+        assertEquals(5, initial.gridRows)
+        assertEquals(HomeIconPack.CLASSIC_SQUIRCLE, initial.iconPack)
+        assertEquals(HomeIconSize.MEDIUM, initial.iconSize)
+
+        val presetCompact = HomeLayoutReducer.applyGridPreset(toggledTask, HomeGridSizePreset.ULTRA_5X6)
+        assertEquals(5, presetCompact.gridColumns)
+        assertEquals(6, presetCompact.gridRows)
+        assertEquals(HomeGridSizePreset.ULTRA_5X6, HomeGridSizePreset.matching(presetCompact.gridColumns, presetCompact.gridRows))
+
+        val clampedRows = HomeLayoutReducer.setGridRows(presetCompact, 99)
+        assertEquals(HomeLayoutReducer.MAX_ROWS, clampedRows.gridRows)
+        val cozyRows = HomeLayoutReducer.setGridRows(clampedRows, 1)
+        assertEquals(HomeLayoutReducer.MIN_ROWS, cozyRows.gridRows)
+
+        val styled = HomeLayoutReducer.setIconSize(
+            HomeLayoutReducer.setIconPack(cozyRows, HomeIconPack.NEON_DARK),
+            HomeIconSize.LARGE
+        )
+        assertEquals(HomeIconPack.NEON_DARK, styled.iconPack)
+        assertEquals(HomeIconSize.LARGE, styled.iconSize)
+        assertEquals(HomeIconPack.GLASS_FROST, HomeIconPack.fromName("GLASS_FROST"))
+        assertEquals(HomeIconPack.CLASSIC_SQUIRCLE, HomeIconPack.fromName("UNKNOWN_PACK"))
+
+        // Serialization v2 encode / decode round-trip
+        val encoded = HomeLayoutReducer.encode(styled)
+        assertTrue(encoded.startsWith("v2|"))
         val decoded = HomeLayoutReducer.decode(encoded)
-        assertEquals(toggledTask, decoded)
+        assertEquals(styled, decoded)
+
+        // Backward-compatible v1 decode preserves legacy columns/widgets/grid/dock and defaults new style fields
+        val legacyV1 = "v1|3|0|CLOCK_THEME:1|YOUTUBE,SETTINGS|PHONE,CHROME|task_1~0~Legacy task"
+        val decodedLegacy = HomeLayoutReducer.decode(legacyV1)
+        assertEquals(3, decodedLegacy.gridColumns)
+        assertEquals(5, decodedLegacy.gridRows)
+        assertFalse(decodedLegacy.showIconLabels)
+        assertEquals(HomeIconPack.CLASSIC_SQUIRCLE, decodedLegacy.iconPack)
+        assertEquals(HomeIconSize.MEDIUM, decodedLegacy.iconSize)
+        assertEquals(listOf(VirtualAppId.YOUTUBE, VirtualAppId.SETTINGS), decodedLegacy.gridApps)
+        assertEquals(listOf(VirtualAppId.PHONE, VirtualAppId.CHROME), decodedLegacy.dockApps)
 
         // Sanitize when an app is uninstalled
         val installedSubset = VirtualAppId.entries.toSet() - VirtualAppId.ROBLOX - VirtualAppId.YOUTUBE

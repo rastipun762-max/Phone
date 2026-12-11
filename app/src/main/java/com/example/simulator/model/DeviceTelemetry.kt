@@ -19,7 +19,10 @@ data class NetworkStatus(
     val isValidated: Boolean = false,
     val transportType: NetworkTransportType = NetworkTransportType.OFFLINE,
     val isVpnActive: Boolean = false,
-    val label: String = "Offline"
+    val label: String = "Offline",
+    val signalLevel: Int = 4,
+    val downlinkMbps: Int = 0,
+    val uplinkMbps: Int = 0
 )
 
 data class BatteryStatus(
@@ -96,6 +99,10 @@ data class SmartphoneUiState(
     val navigationMode: NavigationMode = NavigationMode.THREE_BUTTON,
     val isDarkDisplay: Boolean = true,
     val isDoNotDisturb: Boolean = false,
+    val isWifiEnabled: Boolean = true,
+    val isBluetoothEnabled: Boolean = true,
+    val isFlashlightEnabled: Boolean = false,
+    val isAirplaneMode: Boolean = false,
     val screenBrightness: Float = 0.92f,
     val mediaVolume: Int = 70,
     val showVolumeHud: Boolean = false,
@@ -114,4 +121,29 @@ data class SmartphoneUiState(
     val installedAppIds: Set<VirtualAppId> = VirtualAppId.entries.toSet(),
     val homeLayout: HomeScreenLayoutState = HomeScreenLayoutState(),
     val lastHardwareEvent: String = "Ready"
-)
+) {
+    /**
+     * Effective radio status shown in the virtual status bar and Quick Settings,
+     * layering user Quick Settings toggles (Airplane Mode / Wi-Fi) over live device telemetry.
+     */
+    val effectiveNetwork: NetworkStatus
+        get() = when {
+            isAirplaneMode -> NetworkStatus(
+                isConnected = false,
+                isValidated = false,
+                transportType = NetworkTransportType.OFFLINE,
+                isVpnActive = false,
+                label = "Airplane Mode",
+                signalLevel = 0
+            )
+            !isWifiEnabled && network.transportType == NetworkTransportType.WIFI -> NetworkStatus(
+                isConnected = false,
+                isValidated = false,
+                transportType = NetworkTransportType.OFFLINE,
+                isVpnActive = false,
+                label = "Wi-Fi Off",
+                signalLevel = 0
+            )
+            else -> network
+        }
+}

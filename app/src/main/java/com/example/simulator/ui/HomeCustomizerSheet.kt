@@ -25,10 +25,12 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Dock
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Button
@@ -58,22 +60,28 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.simulator.model.AppCatalog
-import com.example.simulator.model.HomeGridDensity
+import com.example.simulator.model.HomeGridSizePreset
+import com.example.simulator.model.HomeIconPack
+import com.example.simulator.model.HomeIconSize
 import com.example.simulator.model.HomeLayoutReducer
 import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.HomeWidgetType
 import com.example.simulator.model.VirtualAppId
+import com.example.simulator.settings.WallpaperOption
 import com.example.ui.theme.AppIconRed
 import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.ProEduSky
 import com.example.ui.theme.StatusOnlineGreen
 
 enum class HomeCustomizerTab(val label: String, val icon: ImageVector) {
+    STYLE("Style", Icons.Rounded.Palette),
     WIDGETS("Widgets", Icons.Rounded.Widgets),
-    GRID("Grid & Apps", Icons.Rounded.GridView),
+    GRID("Grid", Icons.Rounded.GridView),
     DOCK("Dock", Icons.Rounded.Dock)
 }
 
@@ -81,7 +89,10 @@ enum class HomeCustomizerTab(val label: String, val icon: ImageVector) {
 fun HomeCustomizerOverlay(
     layout: HomeScreenLayoutState,
     installedAppIds: Set<VirtualAppId>,
-    initialTab: HomeCustomizerTab = HomeCustomizerTab.WIDGETS,
+    initialTab: HomeCustomizerTab = HomeCustomizerTab.STYLE,
+    selectedWallpaper: WallpaperOption = WallpaperOption.AURORA,
+    isDarkDisplay: Boolean = true,
+    onSelectWallpaper: (WallpaperOption) -> Unit = {},
     onUpdateLayout: (String, (HomeScreenLayoutState) -> HomeScreenLayoutState) -> Unit,
     onResetLayout: () -> Unit,
     onDismiss: () -> Unit
@@ -139,7 +150,7 @@ fun HomeCustomizerOverlay(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "${layout.gridColumns}× grid • ${layout.widgets.size} widgets • ${layout.dockApps.size}/${HomeLayoutReducer.MAX_DOCK_APPS} dock",
+                                text = "${layout.iconPack.label} • ${layout.gridColumns}×${layout.gridRows} • ${selectedWallpaper.label}",
                                 fontSize = 11.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -207,6 +218,24 @@ fun HomeCustomizerOverlay(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     when (selectedTab) {
+                        HomeCustomizerTab.STYLE -> {
+                            StyleCustomizerTab(
+                                layout = layout,
+                                selectedWallpaper = selectedWallpaper,
+                                isDarkDisplay = isDarkDisplay,
+                                onSelectIconPack = { pack ->
+                                    feedback?.trigger(FeedbackCue.GESTURE_COMMIT, hostView)
+                                    onUpdateLayout("Icon Pack: ${pack.label}") {
+                                        HomeLayoutReducer.setIconPack(it, pack)
+                                    }
+                                },
+                                onSelectWallpaper = { option ->
+                                    feedback?.trigger(FeedbackCue.GESTURE_COMMIT, hostView)
+                                    onSelectWallpaper(option)
+                                }
+                            )
+                        }
+
                         HomeCustomizerTab.WIDGETS -> {
                             WidgetsCustomizerTab(
                                 layout = layout,
@@ -235,10 +264,28 @@ fun HomeCustomizerOverlay(
                             GridAppsCustomizerTab(
                                 layout = layout,
                                 installedApps = installedApps,
+                                onApplyPreset = { preset ->
+                                    feedback?.trigger(FeedbackCue.GESTURE_TICK, hostView)
+                                    onUpdateLayout("Grid set to ${preset.label}") {
+                                        HomeLayoutReducer.applyGridPreset(it, preset)
+                                    }
+                                },
                                 onSetColumns = { cols ->
                                     feedback?.trigger(FeedbackCue.GESTURE_TICK, hostView)
-                                    onUpdateLayout("Grid set to ${cols} columns") {
+                                    onUpdateLayout("Grid set to $cols columns") {
                                         HomeLayoutReducer.setGridColumns(it, cols)
+                                    }
+                                },
+                                onSetRows = { rows ->
+                                    feedback?.trigger(FeedbackCue.GESTURE_TICK, hostView)
+                                    onUpdateLayout("Grid set to $rows rows") {
+                                        HomeLayoutReducer.setGridRows(it, rows)
+                                    }
+                                },
+                                onSetIconSize = { iconSize ->
+                                    feedback?.trigger(FeedbackCue.GESTURE_TICK, hostView)
+                                    onUpdateLayout("Icon size: ${iconSize.label}") {
+                                        HomeLayoutReducer.setIconSize(it, iconSize)
                                     }
                                 },
                                 onToggleLabels = {
@@ -457,56 +504,282 @@ private fun WidgetsCustomizerTab(
 }
 
 @Composable
+private fun StyleCustomizerTab(
+    layout: HomeScreenLayoutState,
+    selectedWallpaper: WallpaperOption,
+    isDarkDisplay: Boolean,
+    onSelectIconPack: (HomeIconPack) -> Unit,
+    onSelectWallpaper: (WallpaperOption) -> Unit
+) {
+    Text(
+        text = "Icon Packs",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold
+    )
+    val sampleIds = listOf(VirtualAppId.CHROME, VirtualAppId.CAMERA, VirtualAppId.PLAY_STORE)
+    HomeIconPack.entries.chunked(2).forEach { pair ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            pair.forEach { pack ->
+                val selected = layout.iconPack == pack
+                Surface(
+                    color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                    else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = if (selected) 1.5.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectIconPack(pack) }
+                        .testTag("customizer_icon_pack_${pack.name.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                sampleIds.forEach { id ->
+                                    StyledAppIconSurface(
+                                        app = AppCatalog.byId(id),
+                                        iconPack = pack,
+                                        iconSize = 22.dp,
+                                        isDarkDisplay = isDarkDisplay
+                                    )
+                                }
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                        Text(
+                            text = pack.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+
+    Text(
+        text = "Wallpaper Backgrounds",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+    WallpaperOption.entries.chunked(2).forEach { pair ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            pair.forEach { option ->
+                val selected = selectedWallpaper == option
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(
+                        width = if (selected) 2.dp else 1.dp,
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable { onSelectWallpaper(option) }
+                        .testTag("customizer_wallpaper_${option.id}")
+                ) {
+                    Column {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                        ) {
+                            WallpaperBackgroundLayer(
+                                option = option,
+                                contentDescription = option.label,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CheckCircle,
+                                    contentDescription = "Selected",
+                                    tint = ProEduSky,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(4.dp)
+                                        .size(18.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surface)
+                                )
+                            }
+                        }
+                        Text(
+                            text = option.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            }
+            if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
 private fun GridAppsCustomizerTab(
     layout: HomeScreenLayoutState,
     installedApps: List<com.example.simulator.model.VirtualAppDescriptor>,
+    onApplyPreset: (HomeGridSizePreset) -> Unit,
     onSetColumns: (Int) -> Unit,
+    onSetRows: (Int) -> Unit,
+    onSetIconSize: (HomeIconSize) -> Unit,
     onToggleLabels: () -> Unit,
     onToggleAppInGrid: (VirtualAppId) -> Unit
 ) {
-    // Grid Density Selector
+    // Grid Size Presets
     Text(
-        text = "Grid Columns",
+        text = "Grid Size Layout (${layout.gridColumns}×${layout.gridRows})",
         style = MaterialTheme.typography.labelLarge,
         fontWeight = FontWeight.SemiBold
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        HomeGridDensity.entries.forEach { density ->
-            val selected = layout.gridColumns == density.columns
+        HomeGridSizePreset.entries.forEach { preset ->
+            val selected = layout.gridColumns == preset.columns && layout.gridRows == preset.rows
             Surface(
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(14.dp),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                shape = RoundedCornerShape(12.dp),
                 border = BorderStroke(
-                    width = if (selected) 1.5.dp else 1.dp,
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                 ),
                 modifier = Modifier
                     .weight(1f)
-                    .defaultMinSize(minHeight = 52.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable { onSetColumns(density.columns) }
-                    .testTag("grid_density_${density.columns}")
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onApplyPreset(preset) }
+                    .testTag("grid_preset_${preset.columns}x${preset.rows}")
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
-                        text = density.label,
+                        text = preset.label,
+                        fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "${density.columns} per row",
-                        fontSize = 10.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
+        }
+    }
+
+    // Columns & Rows Fine-Tuning
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Columns", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (HomeLayoutReducer.MIN_COLUMNS..HomeLayoutReducer.MAX_COLUMNS).forEach { cols ->
+                    val active = layout.gridColumns == cols
+                    Surface(
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSetColumns(cols) }
+                            .testTag("grid_density_$cols")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "$cols",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Rows", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                (HomeLayoutReducer.MIN_ROWS..HomeLayoutReducer.MAX_ROWS).forEach { rows ->
+                    val active = layout.gridRows == rows
+                    Surface(
+                        color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .defaultMinSize(minHeight = 36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onSetRows(rows) }
+                            .testTag("grid_rows_$rows")
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "$rows",
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Icon Scale Selector
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        HomeIconSize.entries.forEach { sizeOption ->
+            val selected = layout.iconSize == sizeOption
+            FilterChip(
+                selected = selected,
+                onClick = { onSetIconSize(sizeOption) },
+                label = {
+                    Text(
+                        text = sizeOption.label,
+                        fontSize = 11.sp,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = 40.dp)
+                    .testTag("customizer_icon_size_${sizeOption.name.lowercase()}")
+            )
         }
     }
 

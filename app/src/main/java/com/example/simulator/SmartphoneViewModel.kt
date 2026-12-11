@@ -1,6 +1,9 @@
 package com.example.simulator
 
 import android.app.Application
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.simulator.data.DeviceTelemetryObserver
@@ -270,6 +273,79 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
             )
         }
         persistCurrentSettings()
+    }
+
+    fun toggleWifi() {
+        _uiState.update { state ->
+            val nextWifi = !state.isWifiEnabled
+            state.copy(
+                isWifiEnabled = nextWifi,
+                isAirplaneMode = if (nextWifi) false else state.isAirplaneMode,
+                lastHardwareEvent = if (nextWifi) "Wi-Fi Enabled" else "Wi-Fi Disabled"
+            )
+        }
+    }
+
+    fun toggleBluetooth() {
+        _uiState.update { state ->
+            val nextBt = !state.isBluetoothEnabled
+            state.copy(
+                isBluetoothEnabled = nextBt,
+                lastHardwareEvent = if (nextBt) "Bluetooth On" else "Bluetooth Off"
+            )
+        }
+    }
+
+    fun toggleAirplaneMode() {
+        _uiState.update { state ->
+            val nextAirplane = !state.isAirplaneMode
+            state.copy(
+                isAirplaneMode = nextAirplane,
+                isWifiEnabled = if (nextAirplane) false else true,
+                lastHardwareEvent = if (nextAirplane) "Airplane Mode On" else "Airplane Mode Off"
+            )
+        }
+    }
+
+    fun toggleFlashlight() {
+        val nextEnabled = !_uiState.value.isFlashlightEnabled
+        runCatching {
+            val cameraManager = getApplication<Application>()
+                .getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+            val torchCameraId = cameraManager?.cameraIdList?.firstOrNull { id ->
+                cameraManager.getCameraCharacteristics(id)
+                    .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            }
+            if (torchCameraId != null) {
+                cameraManager.setTorchMode(torchCameraId, nextEnabled)
+            }
+        }
+        _uiState.update { state ->
+            state.copy(
+                isFlashlightEnabled = nextEnabled,
+                lastHardwareEvent = if (nextEnabled) "Flashlight On" else "Flashlight Off"
+            )
+        }
+    }
+
+    fun openSettingsFromShade() {
+        _uiState.update { state ->
+            if (!state.isScreenAwake) state
+            else {
+                val updatedRecents = listOf(VirtualAppId.SETTINGS) +
+                    state.recentApps.filterNot { it == VirtualAppId.SETTINGS }
+                state.copy(
+                    activeAppId = VirtualAppId.SETTINGS,
+                    settingsSubScreen = SettingsSubScreen.MAIN,
+                    recentApps = updatedRecents.take(8),
+                    isShadeExpanded = false,
+                    isAppDrawerOpen = false,
+                    isRecentsOpen = false,
+                    activeModal = VirtualModal.NONE,
+                    lastHardwareEvent = "Opened Settings"
+                )
+            }
+        }
     }
 
     fun toggleNavigationMode() {

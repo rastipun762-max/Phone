@@ -80,6 +80,7 @@ import com.example.simulator.model.DeviceOrientation
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
+import com.example.simulator.ui.WallpaperBackgroundLayer
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.ObsidianWallpaperBottom
 import com.example.ui.theme.ObsidianWallpaperMid
@@ -403,28 +404,11 @@ private fun WallpaperCard(
                     .fillMaxWidth()
                     .height(88.dp)
             ) {
-                if (option.drawableRes != null) {
-                    Image(
-                        painter = painterResource(id = option.drawableRes),
-                        contentDescription = "${option.label} wallpaper preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        ObsidianWallpaperTop,
-                                        ObsidianWallpaperMid,
-                                        ObsidianWallpaperBottom
-                                    )
-                                )
-                            )
-                    )
-                }
+                WallpaperBackgroundLayer(
+                    option = option,
+                    contentDescription = "${option.label} wallpaper preview",
+                    modifier = Modifier.fillMaxSize()
+                )
                 if (selected) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,

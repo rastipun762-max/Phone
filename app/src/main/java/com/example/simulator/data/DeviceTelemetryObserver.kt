@@ -146,21 +146,31 @@ class DeviceTelemetryObserver(context: Context) {
                     }
                     val label = when (transport) {
                         NetworkTransportType.WIFI -> "Wi-Fi"
-                        NetworkTransportType.CELLULAR -> "5G / LTE"
+                        NetworkTransportType.CELLULAR -> "5G"
                         NetworkTransportType.ETHERNET -> "Ethernet"
                         NetworkTransportType.VPN -> "VPN"
                         NetworkTransportType.OFFLINE -> "Offline"
                     }
+                    val downlinkMbps = (capabilities.linkDownstreamBandwidthKbps / 1000).coerceAtLeast(0)
+                    val uplinkMbps = (capabilities.linkUpstreamBandwidthKbps / 1000).coerceAtLeast(0)
+                    val signalLevel = computeSignalLevel(
+                        capabilities = capabilities,
+                        isConnected = hasInternet && transport != NetworkTransportType.OFFLINE,
+                        downlinkMbps = downlinkMbps
+                    )
                     NetworkStatus(
                         isConnected = hasInternet && transport != NetworkTransportType.OFFLINE,
                         isValidated = isValidated,
                         transportType = transport,
                         isVpnActive = isVpn,
-                        label = label
+                        label = label,
+                        signalLevel = signalLevel,
+                        downlinkMbps = downlinkMbps,
+                        uplinkMbps = uplinkMbps
                     )
                 }
             } catch (_: SecurityException) {
-                NetworkStatus(label = "Restricted")
+                NetworkStatus(label = "Restricted", signalLevel = 0)
             }
         }
 
@@ -190,6 +200,32 @@ class DeviceTelemetryObserver(context: Context) {
             if (registered) {
                 runCatching { connectivityManager?.unregisterNetworkCallback(callback) }
             }
+        }
+    }
+
+    private fun computeSignalLevel(
+        capabilities: NetworkCapabilities,
+        isConnected: Boolean,
+        downlinkMbps: Int
+    ): Int {
+        if (!isConnected) return 0
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val dbm = capabilities.signalStrength
+            if (dbm != NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED && dbm < 0) {
+                return when {
+                    dbm >= -55 -> 4
+                    dbm >= -67 -> 3
+                    dbm >= -78 -> 2
+                    dbm >= -89 -> 1
+                    else -> 1
+                }
+            }
+        }
+        return when {
+            downlinkMbps >= 100 -> 4
+            downlinkMbps >= 25 -> 3
+            downlinkMbps >= 5 -> 2
+            else -> 3
         }
     }
 }

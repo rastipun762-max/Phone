@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Smartphone
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
 import com.example.ui.theme.AppIconBlue
@@ -84,6 +86,8 @@ fun SettingsScreen(
     onUpdateBatterySettings: ((BatterySettings) -> BatterySettings) -> Unit,
     onRunNetworkDiagnostics: () -> Unit,
     onResetAllDefaults: () -> Unit,
+    onUpdateHomeLayout: (String, (HomeScreenLayoutState) -> HomeScreenLayoutState) -> Unit = { _, _ -> },
+    onResetHomeLayout: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = state.settingsSubScreen != SettingsSubScreen.MAIN) {
@@ -185,6 +189,12 @@ fun SettingsScreen(
                         onApplyPreset = onApplyRegionPreset,
                         onUpdateRegion = onUpdateRegion
                     )
+                    SettingsSubScreen.HOME_PERSONALIZATION -> HomePersonalizationSettingsPanel(
+                        state = state,
+                        onSelectWallpaper = onSelectWallpaper,
+                        onUpdateHomeLayout = onUpdateHomeLayout,
+                        onResetHomeLayout = onResetHomeLayout
+                    )
                     SettingsSubScreen.WALLPAPER_DISPLAY -> WallpaperDisplaySettingsPanel(
                         state = state,
                         onSelectWallpaper = onSelectWallpaper,
@@ -244,12 +254,20 @@ private fun SettingsMainIndex(
             accent = AppIconBlue
         ),
         SettingsCategoryItem(
+            subScreen = SettingsSubScreen.HOME_PERSONALIZATION,
+            title = "Home Screen & Icon Packs",
+            subtitle = "${state.homeLayout.iconPack.label} icons • ${state.homeLayout.gridColumns}×${state.homeLayout.gridRows} grid • ${state.selectedWallpaper.label}",
+            keywords = "home screen icon pack shape squircle circle material glass neon minimal grid size layout columns rows labels wallpaper background dock",
+            icon = Icons.Rounded.Palette,
+            accent = AppIconIndigo
+        ),
+        SettingsCategoryItem(
             subScreen = SettingsSubScreen.WALLPAPER_DISPLAY,
             title = "Wallpaper & Display",
             subtitle = "${state.selectedWallpaper.label} • ${if (state.isDarkDisplay) "Dark" else "Light"} • ${(state.screenBrightness * 100).toInt()}%",
-            keywords = "wallpaper background aurora horizon emerald obsidian dark light theme brightness frame orientation gesture",
+            keywords = "wallpaper background aurora horizon emerald obsidian sunset cyber sakura forest dark light theme brightness frame orientation gesture",
             icon = Icons.Rounded.Wallpaper,
-            accent = AppIconIndigo
+            accent = AppIconBlue
         ),
         SettingsCategoryItem(
             subScreen = SettingsSubScreen.BATTERY,

@@ -82,6 +82,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.simulator.model.AppCatalog
 import com.example.simulator.model.AppCategory
+import com.example.simulator.model.HomeIconPack
 import com.example.simulator.model.VirtualAppDescriptor
 import com.example.simulator.model.VirtualAppId
 import com.example.ui.theme.AppIconRed
@@ -105,6 +106,7 @@ fun AppDrawerOverlay(
     installedAppIds: Set<VirtualAppId> = VirtualAppId.entries.toSet(),
     removableAppIds: Set<VirtualAppId> = emptySet(),
     onDeleteApp: (VirtualAppId) -> Unit = {},
+    iconPack: HomeIconPack = HomeIconPack.CLASSIC_SQUIRCLE,
     modifier: Modifier = Modifier
 ) {
     var isDeleteMode by remember { mutableStateOf(false) }
@@ -422,6 +424,8 @@ fun AppDrawerOverlay(
                             AppDrawerIconTile(
                                 app = app,
                                 labelColor = primaryText,
+                                iconPack = iconPack,
+                                isDarkDisplay = isDarkDisplay,
                                 isDeleteBadgeVisible = isDeleteMode && isRemovable,
                                 isDimmed = isDeleteMode && !isRemovable,
                                 onClick = {
@@ -501,7 +505,9 @@ fun AppDrawerIconTile(
     tagPrefix: String = "app_icon",
     onLongClick: (() -> Unit)? = null,
     isDeleteBadgeVisible: Boolean = false,
-    isDimmed: Boolean = false
+    isDimmed: Boolean = false,
+    iconPack: HomeIconPack = HomeIconPack.CLASSIC_SQUIRCLE,
+    isDarkDisplay: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -532,36 +538,13 @@ fun AppDrawerIconTile(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(
-                    1.dp,
-                    if (isDeleteBadgeVisible) AppIconRed else Color.White.copy(alpha = 0.2f)
-                ),
-                tonalElevation = 4.dp,
-                modifier = Modifier.size(50.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                colors = listOf(
-                                    app.accentColor,
-                                    app.accentColor.copy(alpha = 0.78f)
-                                )
-                            )
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = app.icon,
-                        contentDescription = app.name,
-                        tint = Color.White,
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-            }
+            StyledAppIconSurface(
+                app = app,
+                iconPack = iconPack,
+                iconSize = 50.dp,
+                isDarkDisplay = isDarkDisplay,
+                isDeleteHighlight = isDeleteBadgeVisible
+            )
 
             if (isDeleteBadgeVisible) {
                 Box(
