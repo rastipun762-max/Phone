@@ -29,10 +29,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.BrightnessAuto
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -80,6 +83,7 @@ import com.example.simulator.model.DeviceOrientation
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
+import com.example.simulator.model.ThemePreferenceMode
 import com.example.simulator.ui.WallpaperBackgroundLayer
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.ObsidianWallpaperBottom
@@ -286,7 +290,9 @@ fun WallpaperDisplaySettingsPanel(
     onUpdateBrightness: (Float) -> Unit,
     onToggleFrameMode: () -> Unit,
     onToggleOrientation: () -> Unit,
-    onToggleNavigationMode: () -> Unit
+    onToggleNavigationMode: () -> Unit,
+    onSetThemeMode: (ThemePreferenceMode) -> Unit = {},
+    onToggleOledDark: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -296,31 +302,107 @@ fun WallpaperDisplaySettingsPanel(
             .testTag("settings_display_panel"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SectionTitle("Home Screen Wallpapers")
-        val pairs = WallpaperOption.entries.chunked(2)
-        pairs.forEach { rowItems ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                rowItems.forEach { option ->
-                    WallpaperCard(
-                        option = option,
-                        selected = state.selectedWallpaper == option,
-                        onClick = { onSelectWallpaper(option) },
-                        modifier = Modifier.weight(1f)
-                    )
+        SectionTitle("System-Wide Dark Mode")
+        SettingsSwitchRow(
+            title = "Dark Mode",
+            subtitle = if (state.isDarkDisplay) {
+                if (state.isOledDarkEnabled) "Pure Black AMOLED surfaces active across all apps"
+                else "Dark system surfaces active across all apps"
+            } else {
+                "Light system surfaces active across all apps"
+            },
+            checked = state.isDarkDisplay,
+            onCheckedChange = { onToggleDarkDisplay() },
+            testTagName = "settings_dark_theme_switch"
+        )
+
+        // 3-Way Theme Mode Selector (Dark / Light / Follow System)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ThemePreferenceMode.entries.forEach { mode ->
+                val isSelected = state.themePreferenceMode == mode
+                val previewBg = when (mode) {
+                    ThemePreferenceMode.DARK -> Color(0xFF0E1525)
+                    ThemePreferenceMode.LIGHT -> Color(0xFFF8FAFC)
+                    ThemePreferenceMode.SYSTEM -> if (state.isDarkDisplay) Color(0xFF152036) else Color(0xFFE2E8F0)
+                }
+                val previewAccent = when (mode) {
+                    ThemePreferenceMode.DARK -> ProEduSky
+                    ThemePreferenceMode.LIGHT -> Color(0xFF2563EB)
+                    ThemePreferenceMode.SYSTEM -> MaterialTheme.colorScheme.primary
+                }
+                val iconVector = when (mode) {
+                    ThemePreferenceMode.DARK -> Icons.Rounded.DarkMode
+                    ThemePreferenceMode.LIGHT -> Icons.Rounded.LightMode
+                    ThemePreferenceMode.SYSTEM -> Icons.Rounded.BrightnessAuto
+                }
+
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (state.isDarkDisplay) 0.35f else 0.65f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    border = BorderStroke(
+                        width = if (isSelected) 2.dp else 1.dp,
+                        color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSetThemeMode(mode) }
+                        .testTag("theme_mode_${mode.name.lowercase()}")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 86.dp)
+                            .padding(10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(previewBg),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = iconVector,
+                                contentDescription = mode.label,
+                                tint = previewAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Text(
+                            text = mode.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }
 
-        SectionTitle("Appearance & Brightness")
         SettingsSwitchRow(
-            title = "Dark Display Theme",
-            subtitle = if (state.isDarkDisplay) "Dark system surfaces active" else "Light system surfaces active",
-            checked = state.isDarkDisplay,
-            onCheckedChange = { onToggleDarkDisplay() },
-            testTagName = "settings_dark_theme_switch"
+            title = "Pure Black (AMOLED) Dark",
+            subtitle = if (state.isOledDarkEnabled) {
+                "True #000000 backgrounds active in Dark Mode"
+            } else {
+                "Standard deep slate dark surfaces"
+            },
+            checked = state.isOledDarkEnabled,
+            onCheckedChange = { onToggleOledDark() },
+            testTagName = "settings_oled_dark_switch"
         )
 
         Card(
@@ -350,6 +432,24 @@ fun WallpaperDisplaySettingsPanel(
                     valueRange = 0.35f..1.0f,
                     modifier = Modifier.testTag("settings_brightness_slider")
                 )
+            }
+        }
+
+        SectionTitle("Home Screen Wallpapers")
+        val pairs = WallpaperOption.entries.chunked(2)
+        pairs.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                rowItems.forEach { option ->
+                    WallpaperCard(
+                        option = option,
+                        selected = state.selectedWallpaper == option,
+                        onClick = { onSelectWallpaper(option) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 

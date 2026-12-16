@@ -14,9 +14,12 @@ import com.example.simulator.model.HomeLayoutReducer
 import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.NotificationCategory
+import com.example.simulator.model.NotificationCenterReducer
+import com.example.simulator.model.NotificationShadeTab
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
 import com.example.simulator.model.StatusNotification
+import com.example.simulator.model.ThemePreferenceMode
 import com.example.simulator.model.VirtualAppId
 import com.example.simulator.model.VirtualModal
 import com.example.simulator.settings.BatterySettings
@@ -49,33 +52,17 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
     private val settingsRepository = SettingsPreferencesRepository(application)
     private val networkDiagnosticsClient = NetworkDiagnosticsClient()
     private var volumeHudHideJob: Job? = null
+    private var isVolumeHudInteracting = false
     private var persistJob: Job? = null
     private var diagnosticsJob: Job? = null
     private var hasSyncedInstalledApps = false
-
-    private val defaultNotifications = listOf(
-        StatusNotification(
-            id = "pro_edu_shell",
-            title = "Pro Edu Shell Active",
-            body = "Virtual smartphone frame and live status bar telemetry running.",
-            timestampLabel = "Now",
-            category = NotificationCategory.SYSTEM,
-            isUnread = true
-        ),
-        StatusNotification(
-            id = "region_usa",
-            title = "Region: United States",
-            body = "Default locale en-US, America/New_York, MM/DD/YYYY, 12-hour clock.",
-            timestampLabel = "System",
-            category = NotificationCategory.SECURITY,
-            isUnread = true
-        )
-    )
+    private var demoNotificationCounter = 0
 
     private val _uiState = MutableStateFlow(
         SmartphoneUiState(
             region = RegionalConfig(),
-            notifications = defaultNotifications
+            notifications = NotificationCenterReducer.initialActiveNotifications(),
+            notificationHistory = NotificationCenterReducer.initialNotificationHistory()
         )
     )
     val uiState: StateFlow<SmartphoneUiState> = _uiState.asStateFlow()
@@ -90,7 +77,12 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                             region = saved.region,
                             selectedWallpaper = saved.selectedWallpaper,
                             isDarkDisplay = saved.isDarkDisplay,
+                            themePreferenceMode = saved.themePreferenceMode,
+                            isOledDarkEnabled = saved.isOledDarkEnabled,
                             isDoNotDisturb = saved.isDoNotDisturb,
+                            isWifiEnabled = saved.isWifiEnabled,
+                            isBluetoothEnabled = saved.isBluetoothEnabled,
+                            selectedWifiSsid = saved.selectedWifiSsid,
                             screenBrightness = saved.screenBrightness,
                             navigationMode = saved.navigationMode,
                             isFramedMode = saved.isFramedMode,
@@ -101,6 +93,7 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                                 current.installedAppIds
                             ),
                             mediaVolume = saved.soundProfile.mediaVolume,
+                            preMuteMediaVolume = saved.soundProfile.mediaVolume.takeIf { it > 0 } ?: 70,
                             clockTimeFormatted = formatted.timeMain,
                             clockSecondsFormatted = formatted.seconds,
                             dateFormatted = formatted.dateStr,
@@ -173,7 +166,12 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                     region = s.region,
                     selectedWallpaper = s.selectedWallpaper,
                     isDarkDisplay = s.isDarkDisplay,
+                    themePreferenceMode = s.themePreferenceMode,
+                    isOledDarkEnabled = s.isOledDarkEnabled,
                     isDoNotDisturb = s.isDoNotDisturb,
+                    isWifiEnabled = s.isWifiEnabled,
+                    isBluetoothEnabled = s.isBluetoothEnabled,
+                    selectedWifiSsid = s.selectedWifiSsid,
                     screenBrightness = s.screenBrightness,
                     navigationMode = s.navigationMode,
                     isFramedMode = s.isFramedMode,
@@ -208,13 +206,221 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
 
     fun dismissNotification(id: String) {
         _uiState.update { state ->
-            state.copy(notifications = state.notifications.filterNot { it.id == id })
+            NotificationCenterReducer.dismissNotification(
+                state = state,
+                notificationId = id,
+                archivedAtLabel = state.clockTimeFormatted
+            )
         }
     }
 
     fun clearAllNotifications() {
         _uiState.update { state ->
-            state.copy(notifications = emptyList())
+            NotificationCenterReducer.clearAllNotifications(
+                state = state,
+                archivedAtLabel = state.clockTimeFormatted
+            )
+        }
+    }
+
+    fun markNotificationRead(id: String) {
+        _uiState.update { state ->
+            NotificationCenterReducer.markNotificationRead(state, id)
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        _uiState.update { state ->
+            NotificationCenterReducer.markAllRead(state)
+        }
+    }
+
+    fun replyToNotification(id: String, replyText: String) {
+        _uiState.update { state ->
+            NotificationCenterReducer.replyToNotification(
+                state = state,
+                notificationId = id,
+                replyText = replyText,
+                archivedAtLabel = state.clockTimeFormatted
+            )
+        }
+    }
+
+    fun openNotificationTarget(id: String) {
+        val current = _uiState.value
+        val targetNotif = current.notifications.firstOrNull { it.id == id } ?: return
+        _uiState.update { state ->
+            NotificationCenterReducer.archiveOnOpen(
+                state = state,
+                notificationId = id,
+                archivedAtLabel = state.clockTimeFormatted
+            )
+        }
+        val targetApp = targetNotif.targetAppId
+        if (targetApp != null && targetApp in _uiState.value.installedAppIds) {
+            launchApp(targetApp)
+        } else {
+            setShadeExpanded(false)
+        }
+    }
+
+    fun snoozeNotification(id: String) {
+        var snoozedNotif: StatusNotification? = null
+        _uiState.update { state ->
+            val (nextState, snoozed) = NotificationCenterReducer.snoozeNotification(
+                state = state,
+                notificationId = id,
+                archivedAtLabel = state.clockTimeFormatted
+            )
+            snoozedNotif = snoozed
+            nextState
+        }
+        val toRestore = snoozedNotif ?: return
+        viewModelScope.launch {
+            delay(15_000L)
+            _uiState.update { state ->
+                NotificationCenterReducer.pushNotification(
+                    state = state,
+                    notification = toRestore.copy(
+                        id = "${toRestore.id}_snoozed_${System.currentTimeMillis()}",
+                        timestampLabel = "Snoozed • Now",
+                        isUnread = true,
+                        receivedAtMillis = System.currentTimeMillis()
+                    )
+                )
+            }
+        }
+    }
+
+    fun selectShadeTab(tab: NotificationShadeTab) {
+        _uiState.update { it.copy(activeShadeTab = tab) }
+    }
+
+    fun selectNotificationFilter(category: NotificationCategory?) {
+        _uiState.update { it.copy(selectedNotificationFilter = category) }
+    }
+
+    fun toggleNotificationHistoryEnabled() {
+        _uiState.update { state ->
+            val next = !state.isNotificationHistoryEnabled
+            state.copy(
+                isNotificationHistoryEnabled = next,
+                lastHardwareEvent = if (next) "Notification History On" else "Notification History Paused"
+            )
+        }
+    }
+
+    fun restoreNotificationFromHistory(historyId: String) {
+        _uiState.update { state ->
+            NotificationCenterReducer.restoreFromHistory(
+                state = state,
+                historyId = historyId,
+                restoredTimeLabel = state.clockTimeFormatted
+            )
+        }
+    }
+
+    fun deleteHistoryEntry(historyId: String) {
+        _uiState.update { state ->
+            NotificationCenterReducer.deleteHistoryEntry(state, historyId)
+        }
+    }
+
+    fun clearNotificationHistory() {
+        _uiState.update { state ->
+            NotificationCenterReducer.clearHistory(state)
+        }
+    }
+
+    fun sendIncomingDemoNotification() {
+        val index = demoNotificationCounter++
+        val nowLabel = _uiState.value.clockTimeFormatted.ifBlank { "Now" }
+        val nowMillis = System.currentTimeMillis()
+        val sample = when (index % 5) {
+            0 -> StatusNotification(
+                id = "demo_msg_$nowMillis",
+                title = "Maya Chen",
+                body = "Just shared the new home screen icon pack screenshots — let me know what you think!",
+                timestampLabel = nowLabel,
+                category = NotificationCategory.MESSAGES,
+                isUnread = true,
+                appName = "Messages",
+                targetAppId = VirtualAppId.MESSAGES,
+                isPriority = true,
+                supportsQuickReply = true,
+                quickReplies = listOf("Looks awesome!", "Checking now", "Love the icons"),
+                receivedAtMillis = nowMillis
+            )
+            1 -> StatusNotification(
+                id = "demo_gmail_$nowMillis",
+                title = "Design Sprint Notes",
+                body = "New comment in Gmail: Updated the status bar Wi-Fi arcs and notification history timeline.",
+                timestampLabel = nowLabel,
+                category = NotificationCategory.MESSAGES,
+                isUnread = true,
+                appName = "Gmail",
+                targetAppId = VirtualAppId.GMAIL,
+                supportsQuickReply = true,
+                quickReplies = listOf("Got it, thanks!", "Will review shortly"),
+                receivedAtMillis = nowMillis
+            )
+            2 -> StatusNotification(
+                id = "demo_cal_$nowMillis",
+                title = "Reminder: Focus Sprint",
+                body = "Your 25-minute deep work block starts in 5 minutes.",
+                timestampLabel = nowLabel,
+                category = NotificationCategory.CALENDAR,
+                isUnread = true,
+                appName = "Calendar",
+                targetAppId = VirtualAppId.CALENDAR,
+                receivedAtMillis = nowMillis
+            )
+            3 -> StatusNotification(
+                id = "demo_update_$nowMillis",
+                title = "Roblox Experience Update",
+                body = "New Obby Runner checkpoint world is ready to play in Roblox.",
+                timestampLabel = nowLabel,
+                category = NotificationCategory.UPDATE,
+                isUnread = true,
+                appName = "Play Store",
+                targetAppId = VirtualAppId.ROBLOX,
+                receivedAtMillis = nowMillis
+            )
+            else -> StatusNotification(
+                id = "demo_security_$nowMillis",
+                title = "Privacy Dashboard Summary",
+                body = "Camera and network sensors checked — all permissions operating normally.",
+                timestampLabel = nowLabel,
+                category = NotificationCategory.SECURITY,
+                isUnread = true,
+                appName = "Security",
+                targetAppId = VirtualAppId.SETTINGS,
+                receivedAtMillis = nowMillis
+            )
+        }
+        _uiState.update { state ->
+            NotificationCenterReducer.pushNotification(state, sample).copy(
+                activeShadeTab = NotificationShadeTab.ACTIVE
+            )
+        }
+    }
+
+    fun postPlayStoreUpdateNotification(title: String, body: String) {
+        val nowMillis = System.currentTimeMillis()
+        val nowLabel = _uiState.value.clockTimeFormatted.ifBlank { "Now" }
+        val notif = StatusNotification(
+            id = "play_store_update_$nowMillis",
+            title = title,
+            body = body,
+            timestampLabel = nowLabel,
+            category = NotificationCategory.UPDATE,
+            isUnread = true,
+            appName = "Play Store",
+            targetAppId = VirtualAppId.PLAY_STORE,
+            receivedAtMillis = nowMillis
+        )
+        _uiState.update { state ->
+            NotificationCenterReducer.pushNotification(state, notif)
         }
     }
 
@@ -244,9 +450,48 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
 
     fun toggleDisplayTheme() {
         _uiState.update { state ->
+            val nextDark = !state.isDarkDisplay
             state.copy(
-                isDarkDisplay = !state.isDarkDisplay,
-                lastHardwareEvent = if (!state.isDarkDisplay) "Dark Theme" else "Light Theme"
+                isDarkDisplay = nextDark,
+                themePreferenceMode = if (nextDark) ThemePreferenceMode.DARK else ThemePreferenceMode.LIGHT,
+                lastHardwareEvent = if (nextDark) "Dark Mode On" else "Light Mode On"
+            )
+        }
+        persistCurrentSettings()
+    }
+
+    fun setThemePreferenceMode(mode: ThemePreferenceMode, systemIsDark: Boolean) {
+        _uiState.update { state ->
+            val resolvedDark = mode.resolveDark(systemIsDark)
+            state.copy(
+                themePreferenceMode = mode,
+                isDarkDisplay = resolvedDark,
+                lastHardwareEvent = when (mode) {
+                    ThemePreferenceMode.DARK -> "Dark Mode On"
+                    ThemePreferenceMode.LIGHT -> "Light Mode On"
+                    ThemePreferenceMode.SYSTEM -> if (resolvedDark) "Theme: System (Dark)" else "Theme: System (Light)"
+                }
+            )
+        }
+        persistCurrentSettings()
+    }
+
+    fun syncSystemDarkTheme(systemIsDark: Boolean) {
+        _uiState.update { state ->
+            if (state.themePreferenceMode == ThemePreferenceMode.SYSTEM && state.isDarkDisplay != systemIsDark) {
+                state.copy(isDarkDisplay = systemIsDark)
+            } else {
+                state
+            }
+        }
+    }
+
+    fun toggleOledDarkMode() {
+        _uiState.update { state ->
+            val nextOled = !state.isOledDarkEnabled
+            state.copy(
+                isOledDarkEnabled = nextOled,
+                lastHardwareEvent = if (nextOled) "Pure Black OLED On" else "Standard Dark On"
             )
         }
         persistCurrentSettings()
@@ -284,6 +529,19 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                 lastHardwareEvent = if (nextWifi) "Wi-Fi Enabled" else "Wi-Fi Disabled"
             )
         }
+        persistCurrentSettings()
+    }
+
+    fun selectWifiSsid(ssid: String) {
+        _uiState.update { state ->
+            state.copy(
+                isWifiEnabled = true,
+                isAirplaneMode = false,
+                selectedWifiSsid = ssid,
+                lastHardwareEvent = "Wi-Fi: $ssid"
+            )
+        }
+        persistCurrentSettings()
     }
 
     fun toggleBluetooth() {
@@ -293,6 +551,49 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                 isBluetoothEnabled = nextBt,
                 lastHardwareEvent = if (nextBt) "Bluetooth On" else "Bluetooth Off"
             )
+        }
+        persistCurrentSettings()
+    }
+
+    fun toggleBluetoothDevice(deviceId: String, deviceName: String) {
+        _uiState.update { state ->
+            val currentlyConnected = deviceId in state.connectedBluetoothDeviceIds
+            val nextDevices = if (currentlyConnected) {
+                state.connectedBluetoothDeviceIds - deviceId
+            } else {
+                state.connectedBluetoothDeviceIds + deviceId
+            }
+            state.copy(
+                isBluetoothEnabled = true,
+                isAirplaneMode = false,
+                connectedBluetoothDeviceIds = nextDevices,
+                lastHardwareEvent = if (currentlyConnected) {
+                    "Disconnected $deviceName"
+                } else {
+                    "Connected to $deviceName"
+                }
+            )
+        }
+        persistCurrentSettings()
+    }
+
+    fun tapBuildNumber() {
+        _uiState.update { state ->
+            if (state.isDeveloperModeUnlocked) {
+                state.copy(lastHardwareEvent = "Developer options active")
+            } else {
+                val nextCount = state.developerModeTapCount + 1
+                val unlocked = nextCount >= 5
+                state.copy(
+                    developerModeTapCount = nextCount,
+                    isDeveloperModeUnlocked = unlocked,
+                    lastHardwareEvent = if (unlocked) {
+                        "Developer options unlocked!"
+                    } else {
+                        "${5 - nextCount} steps away from Developer mode"
+                    }
+                )
+            }
         }
     }
 
@@ -305,6 +606,7 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                 lastHardwareEvent = if (nextAirplane) "Airplane Mode On" else "Airplane Mode Off"
             )
         }
+        persistCurrentSettings()
     }
 
     fun toggleFlashlight() {
@@ -369,6 +671,8 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun pressPowerButton() {
+        volumeHudHideJob?.cancel()
+        isVolumeHudInteracting = false
         _uiState.update { state ->
             val nextAwake = !state.isScreenAwake
             state.copy(
@@ -378,6 +682,7 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                 isAppDrawerOpen = false,
                 activeModal = VirtualModal.NONE,
                 showVolumeHud = false,
+                isVolumePanelExpanded = false,
                 lastHardwareEvent = if (nextAwake) "Display Awake" else "Display Sleeping"
             )
         }
@@ -396,18 +701,149 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { state ->
             if (!state.isScreenAwake) return@update state
             val nextVolume = (state.mediaVolume + delta).coerceIn(0, 100)
+            val nextPreMute = when {
+                nextVolume > 0 -> nextVolume
+                state.mediaVolume > 0 -> state.mediaVolume
+                else -> state.preMuteMediaVolume
+            }
             state.copy(
                 mediaVolume = nextVolume,
+                preMuteMediaVolume = nextPreMute,
                 soundProfile = state.soundProfile.copy(mediaVolume = nextVolume),
                 showVolumeHud = true,
                 lastHardwareEvent = "Volume $nextVolume%"
             )
         }
         persistCurrentSettings(debounceMillis = 300L)
+        scheduleVolumeHudAutoHide()
+    }
+
+    fun setMediaVolume(volume: Int) {
+        val clamped = volume.coerceIn(0, 100)
+        _uiState.update { state ->
+            if (!state.isScreenAwake) return@update state
+            val nextPreMute = when {
+                clamped > 0 -> clamped
+                state.mediaVolume > 0 -> state.mediaVolume
+                else -> state.preMuteMediaVolume
+            }
+            state.copy(
+                mediaVolume = clamped,
+                preMuteMediaVolume = nextPreMute,
+                soundProfile = state.soundProfile.copy(mediaVolume = clamped),
+                showVolumeHud = true,
+                lastHardwareEvent = if (clamped == 0) "Media Muted" else "Media Volume $clamped%"
+            )
+        }
+        persistCurrentSettings(debounceMillis = 250L)
+        scheduleVolumeHudAutoHide()
+    }
+
+    fun setRingVolume(volume: Int) {
+        val clamped = volume.coerceIn(0, 100)
+        _uiState.update { state ->
+            if (!state.isScreenAwake) return@update state
+            state.copy(
+                soundProfile = state.soundProfile.copy(ringVolume = clamped),
+                showVolumeHud = true,
+                lastHardwareEvent = "Ring Volume $clamped%"
+            )
+        }
+        persistCurrentSettings(debounceMillis = 250L)
+        scheduleVolumeHudAutoHide()
+    }
+
+    fun setNotificationVolume(volume: Int) {
+        val clamped = volume.coerceIn(0, 100)
+        _uiState.update { state ->
+            if (!state.isScreenAwake) return@update state
+            state.copy(
+                soundProfile = state.soundProfile.copy(notificationVolume = clamped),
+                showVolumeHud = true,
+                lastHardwareEvent = "Notifications $clamped%"
+            )
+        }
+        persistCurrentSettings(debounceMillis = 250L)
+        scheduleVolumeHudAutoHide()
+    }
+
+    fun toggleMuteMedia() {
+        _uiState.update { state ->
+            if (!state.isScreenAwake) return@update state
+            val (nextVol, nextPreMute) = com.example.simulator.ui.VolumeControlLogic.computeMuteToggleResult(
+                currentVolume = state.mediaVolume,
+                preMuteVolume = state.preMuteMediaVolume
+            )
+            state.copy(
+                mediaVolume = nextVol,
+                preMuteMediaVolume = nextPreMute,
+                soundProfile = state.soundProfile.copy(mediaVolume = nextVol),
+                showVolumeHud = true,
+                lastHardwareEvent = if (nextVol == 0) "Media Muted" else "Volume $nextVol%"
+            )
+        }
+        persistCurrentSettings(debounceMillis = 250L)
+        scheduleVolumeHudAutoHide()
+    }
+
+    fun toggleVolumePanelExpanded() {
+        _uiState.update { state ->
+            if (!state.isScreenAwake) return@update state
+            val nextExpanded = !state.isVolumePanelExpanded
+            state.copy(
+                showVolumeHud = true,
+                isVolumePanelExpanded = nextExpanded,
+                lastHardwareEvent = if (nextExpanded) "Volume Controls Expanded" else "Volume Controls Compact"
+            )
+        }
+        scheduleVolumeHudAutoHide()
+    }
+
+    fun setVolumeHudInteracting(interacting: Boolean) {
+        isVolumeHudInteracting = interacting
+        if (interacting) {
+            volumeHudHideJob?.cancel()
+        } else {
+            scheduleVolumeHudAutoHide()
+        }
+    }
+
+    fun dismissVolumeHud() {
+        isVolumeHudInteracting = false
         volumeHudHideJob?.cancel()
+        _uiState.update { it.copy(showVolumeHud = false, isVolumePanelExpanded = false) }
+    }
+
+    fun openSoundSettingsPage() {
+        dismissVolumeHud()
+        _uiState.update { state ->
+            if (!state.isScreenAwake) state
+            else {
+                val updatedRecents = listOf(VirtualAppId.SETTINGS) +
+                    state.recentApps.filterNot { it == VirtualAppId.SETTINGS }
+                state.copy(
+                    activeAppId = VirtualAppId.SETTINGS,
+                    settingsSubScreen = SettingsSubScreen.SOUND,
+                    recentApps = updatedRecents.take(8),
+                    isAppDrawerOpen = false,
+                    isShadeExpanded = false,
+                    isRecentsOpen = false,
+                    activeModal = VirtualModal.NONE,
+                    lastHardwareEvent = "Sound Settings"
+                )
+            }
+        }
+    }
+
+    private fun scheduleVolumeHudAutoHide() {
+        volumeHudHideJob?.cancel()
+        if (isVolumeHudInteracting) return
+        val timeoutMs = if (_uiState.value.isVolumePanelExpanded) 5200L else 3200L
         volumeHudHideJob = viewModelScope.launch {
-            delay(2000L)
-            _uiState.update { it.copy(showVolumeHud = false) }
+            delay(timeoutMs)
+            if (!isVolumeHudInteracting) {
+                _uiState.update { it.copy(showVolumeHud = false, isVolumePanelExpanded = false) }
+            }
         }
     }
 
@@ -597,7 +1033,13 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                 region = defaults.region,
                 selectedWallpaper = defaults.selectedWallpaper,
                 isDarkDisplay = defaults.isDarkDisplay,
+                themePreferenceMode = defaults.themePreferenceMode,
+                isOledDarkEnabled = defaults.isOledDarkEnabled,
                 isDoNotDisturb = defaults.isDoNotDisturb,
+                isWifiEnabled = defaults.isWifiEnabled,
+                isBluetoothEnabled = defaults.isBluetoothEnabled,
+                selectedWifiSsid = defaults.selectedWifiSsid,
+                isAirplaneMode = false,
                 screenBrightness = defaults.screenBrightness,
                 navigationMode = defaults.navigationMode,
                 isFramedMode = defaults.isFramedMode,
@@ -608,6 +1050,9 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                     state.installedAppIds
                 ),
                 mediaVolume = defaults.soundProfile.mediaVolume,
+                preMuteMediaVolume = defaults.soundProfile.mediaVolume,
+                showVolumeHud = false,
+                isVolumePanelExpanded = false,
                 clockTimeFormatted = formatted.timeMain,
                 clockSecondsFormatted = formatted.seconds,
                 dateFormatted = formatted.dateStr,
@@ -769,6 +1214,10 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
     fun onVirtualBackPressed(): Boolean {
         val state = _uiState.value
         return when {
+            state.showVolumeHud -> {
+                dismissVolumeHud()
+                true
+            }
             state.activeModal != VirtualModal.NONE -> {
                 _uiState.update { it.copy(activeModal = VirtualModal.NONE) }
                 true
@@ -798,6 +1247,8 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun onVirtualHomePressed() {
+        volumeHudHideJob?.cancel()
+        isVolumeHudInteracting = false
         _uiState.update { state ->
             state.copy(
                 isShadeExpanded = false,
@@ -805,6 +1256,8 @@ class SmartphoneViewModel(application: Application) : AndroidViewModel(applicati
                 isAppDrawerOpen = false,
                 activeAppId = null,
                 activeModal = VirtualModal.NONE,
+                showVolumeHud = false,
+                isVolumePanelExpanded = false,
                 drawerSearchQuery = "",
                 lastHardwareEvent = "Home"
             )

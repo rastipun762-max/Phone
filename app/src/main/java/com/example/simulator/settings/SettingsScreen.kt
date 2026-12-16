@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +27,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.BluetoothDisabled
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SignalWifiOff
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.Wifi
@@ -42,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,13 +61,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
+import com.example.simulator.model.ThemePreferenceMode
 import com.example.ui.theme.AppIconBlue
 import com.example.ui.theme.AppIconEmerald
 import com.example.ui.theme.AppIconIndigo
@@ -88,6 +99,14 @@ fun SettingsScreen(
     onResetAllDefaults: () -> Unit,
     onUpdateHomeLayout: (String, (HomeScreenLayoutState) -> HomeScreenLayoutState) -> Unit = { _, _ -> },
     onResetHomeLayout: () -> Unit = {},
+    onSetThemeMode: (ThemePreferenceMode) -> Unit = {},
+    onToggleOledDark: () -> Unit = {},
+    onToggleWifi: () -> Unit = {},
+    onToggleBluetooth: () -> Unit = {},
+    onToggleAirplaneMode: () -> Unit = {},
+    onSelectWifiSsid: (String) -> Unit = {},
+    onToggleBluetoothDevice: (String, String) -> Unit = { _, _ -> },
+    onTapBuildNumber: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     BackHandler(enabled = state.settingsSubScreen != SettingsSubScreen.MAIN) {
@@ -182,7 +201,10 @@ fun SettingsScreen(
                 when (subScreen) {
                     SettingsSubScreen.MAIN -> SettingsMainIndex(
                         state = state,
-                        onOpenSubScreen = onNavigateSubScreen
+                        onOpenSubScreen = onNavigateSubScreen,
+                        onToggleDarkDisplay = onToggleDarkDisplay,
+                        onToggleWifi = onToggleWifi,
+                        onToggleBluetooth = onToggleBluetooth
                     )
                     SettingsSubScreen.REGION_LOCALE -> RegionLocaleSettingsPanel(
                         state = state,
@@ -202,7 +224,9 @@ fun SettingsScreen(
                         onUpdateBrightness = onUpdateBrightness,
                         onToggleFrameMode = onToggleFrameMode,
                         onToggleOrientation = onToggleOrientation,
-                        onToggleNavigationMode = onToggleNavigationMode
+                        onToggleNavigationMode = onToggleNavigationMode,
+                        onSetThemeMode = onSetThemeMode,
+                        onToggleOledDark = onToggleOledDark
                     )
                     SettingsSubScreen.BATTERY -> BatterySettingsPanel(
                         state = state,
@@ -214,12 +238,23 @@ fun SettingsScreen(
                         onToggleDoNotDisturb = onToggleDoNotDisturb,
                         onUpdateSoundProfile = onUpdateSoundProfile
                     )
-                    SettingsSubScreen.NETWORK -> NetworkSettingsPanel(
+                    SettingsSubScreen.NETWORK -> WifiAndNetworkPanel(
                         state = state,
+                        onToggleWifi = onToggleWifi,
+                        onToggleAirplaneMode = onToggleAirplaneMode,
+                        onSelectWifiSsid = onSelectWifiSsid,
                         onRunDiagnostics = onRunNetworkDiagnostics
                     )
-                    SettingsSubScreen.ABOUT -> AboutDevicePanel(
+                    SettingsSubScreen.BLUETOOTH -> BluetoothDevicesPanel(
                         state = state,
+                        onToggleBluetooth = onToggleBluetooth,
+                        onToggleBluetoothDevice = onToggleBluetoothDevice
+                    )
+                    SettingsSubScreen.ABOUT -> DeviceInfoPanel(
+                        state = state,
+                        onTapBuildNumber = onTapBuildNumber,
+                        onOpenNetworkSettings = { onNavigateSubScreen(SettingsSubScreen.NETWORK) },
+                        onOpenBluetoothSettings = { onNavigateSubScreen(SettingsSubScreen.BLUETOOTH) },
                         onResetDefaults = onResetAllDefaults
                     )
                 }
@@ -240,7 +275,10 @@ private data class SettingsCategoryItem(
 @Composable
 private fun SettingsMainIndex(
     state: SmartphoneUiState,
-    onOpenSubScreen: (SettingsSubScreen) -> Unit
+    onOpenSubScreen: (SettingsSubScreen) -> Unit,
+    onToggleDarkDisplay: () -> Unit,
+    onToggleWifi: () -> Unit,
+    onToggleBluetooth: () -> Unit
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
@@ -291,19 +329,27 @@ private fun SettingsMainIndex(
         ),
         SettingsCategoryItem(
             subScreen = SettingsSubScreen.NETWORK,
-            title = "Network & Public IP",
+            title = "Wi-Fi & Network",
             subtitle = state.networkDiagnostics.result?.let {
-                "${state.network.label} • Public IP ${it.ip} (${it.countryCode})"
-            } ?: "${state.network.label} • DNS, HTTPS & public IP diagnostics",
-            keywords = "network wifi internet ip address public dns https isp vpn diagnostics",
+                "${state.wifiStatusSummary} • IP ${it.ip}"
+            } ?: "${state.wifiStatusSummary} • Airplane mode & IP test",
+            keywords = "network wifi wi-fi internet airplane mode ssid ip address public dns https isp vpn diagnostics",
             icon = Icons.Rounded.Wifi,
             accent = AppIconEmerald
         ),
         SettingsCategoryItem(
+            subScreen = SettingsSubScreen.BLUETOOTH,
+            title = "Bluetooth & Devices",
+            subtitle = state.bluetoothStatusSummary,
+            keywords = "bluetooth bt wireless headphones earbuds watch keyboard speaker pair connect",
+            icon = Icons.Rounded.Bluetooth,
+            accent = AppIconIndigo
+        ),
+        SettingsCategoryItem(
             subScreen = SettingsSubScreen.ABOUT,
-            title = "About Virtual Device",
-            subtitle = "Android ${Build.VERSION.RELEASE} • ${state.battery.levelPercent}% battery • Reset defaults",
-            keywords = "about device model android version battery reset defaults pro edu",
+            title = "Device Info",
+            subtitle = "Android ${Build.VERSION.RELEASE} • ${Build.MODEL} • ${state.battery.levelPercent}% battery",
+            keywords = "device info about model hardware android version build number developer battery reset defaults pro edu",
             icon = Icons.Rounded.Info,
             accent = AppIconSlate
         )
@@ -355,11 +401,122 @@ private fun SettingsMainIndex(
                 .testTag("settings_search_input")
         )
 
-        // Device Summary Card
+        // Quick Interactive Controls: Wi-Fi, Bluetooth & Dark Mode
+        if (searchQuery.isBlank()) {
+            val wifiActive = state.isWifiEnabled && !state.isAirplaneMode
+            SettingsQuickToggleCard(
+                title = "Wi-Fi",
+                subtitle = state.wifiStatusSummary,
+                icon = if (wifiActive) Icons.Rounded.Wifi else Icons.Rounded.SignalWifiOff,
+                accent = AppIconEmerald,
+                checked = state.isWifiEnabled,
+                onToggle = onToggleWifi,
+                onCardClick = { onOpenSubScreen(SettingsSubScreen.NETWORK) },
+                cardTag = "settings_main_wifi_card",
+                switchTag = "settings_main_wifi_switch"
+            )
+
+            val btActive = state.isBluetoothEnabled && !state.isAirplaneMode
+            SettingsQuickToggleCard(
+                title = "Bluetooth",
+                subtitle = state.bluetoothStatusSummary,
+                icon = if (btActive) Icons.Rounded.Bluetooth else Icons.Rounded.BluetoothDisabled,
+                accent = AppIconIndigo,
+                checked = state.isBluetoothEnabled,
+                onToggle = onToggleBluetooth,
+                onCardClick = { onOpenSubScreen(SettingsSubScreen.BLUETOOTH) },
+                cardTag = "settings_main_bluetooth_card",
+                switchTag = "settings_main_bluetooth_switch"
+            )
+        }
+
+        // Instant System-Wide Dark Mode Toggle Card
+        Card(
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.primary.copy(alpha = if (state.isDarkDisplay) 0.40f else 0.22f)
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable(role = Role.Switch, onClick = onToggleDarkDisplay)
+                .testTag("settings_main_dark_mode_card")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 64.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        AnimatedContent(
+                            targetState = state.isDarkDisplay,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "settings_main_dark_icon"
+                        ) { dark ->
+                            Icon(
+                                imageVector = if (dark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(21.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.dark_mode_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = when {
+                                state.isDarkDisplay && state.isOledDarkEnabled -> "AMOLED Pure Black • Instant toggle"
+                                state.themePreferenceMode == ThemePreferenceMode.SYSTEM ->
+                                    "Following System (${if (state.isDarkDisplay) "Dark" else "Light"})"
+                                state.isDarkDisplay -> stringResource(R.string.dark_mode_subtitle_on)
+                                else -> stringResource(R.string.dark_mode_subtitle_off)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Switch(
+                    checked = state.isDarkDisplay,
+                    onCheckedChange = { onToggleDarkDisplay() },
+                    modifier = Modifier.testTag("settings_main_dark_mode_switch")
+                )
+            }
+        }
+
+        // Device Summary Card (tappable to open Device Info)
         Card(
             shape = RoundedCornerShape(18.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { onOpenSubScreen(SettingsSubScreen.ABOUT) }
+                .testTag("settings_device_summary_card")
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),
@@ -382,13 +539,18 @@ private fun SettingsMainIndex(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Pro Edu Smartphone", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "${state.region.countryName} • ${state.network.label} • ${state.battery.levelPercent}%",
+                        text = "${state.region.countryName} • ${state.effectiveNetwork.label} • ${state.battery.levelPercent}%",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Open Device Info",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -470,6 +632,84 @@ private fun SettingsCategoryCard(
                 imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "Open ${item.title}",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsQuickToggleCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    onCardClick: () -> Unit,
+    cardTag: String,
+    switchTag: String
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (checked) accent.copy(alpha = 0.35f) else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onCardClick)
+            .testTag(cardTag)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 64.dp)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(accent.copy(alpha = if (checked) 0.18f else 0.10f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (checked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = { onToggle() },
+                modifier = Modifier.testTag(switchTag)
             )
         }
     }

@@ -48,11 +48,26 @@ data class RegionalConfig(
     val measurementSystem: String = "US Customary"
 )
 
-enum class NotificationCategory {
-    SYSTEM,
-    SECURITY,
-    NETWORK,
-    UPDATE
+enum class NotificationCategory(val label: String) {
+    MESSAGES("Messages"),
+    CALENDAR("Calendar"),
+    SYSTEM("System"),
+    SECURITY("Security"),
+    NETWORK("Network"),
+    UPDATE("Updates")
+}
+
+enum class NotificationArchiveReason(val label: String) {
+    DISMISSED("Dismissed"),
+    CLEARED("Cleared"),
+    REPLIED("Replied"),
+    OPENED("Opened"),
+    SNOOZED("Snoozed")
+}
+
+enum class NotificationShadeTab(val label: String) {
+    ACTIVE("Notifications"),
+    HISTORY("History")
 }
 
 data class StatusNotification(
@@ -61,7 +76,22 @@ data class StatusNotification(
     val body: String,
     val timestampLabel: String,
     val category: NotificationCategory,
-    val isUnread: Boolean = true
+    val isUnread: Boolean = true,
+    val appName: String = "System",
+    val targetAppId: VirtualAppId? = null,
+    val isPriority: Boolean = false,
+    val supportsQuickReply: Boolean = false,
+    val quickReplies: List<String> = emptyList(),
+    val repliedText: String? = null,
+    val receivedAtMillis: Long = 0L
+)
+
+data class NotificationHistoryEntry(
+    val id: String,
+    val notification: StatusNotification,
+    val archivedReason: NotificationArchiveReason,
+    val archivedAtLabel: String,
+    val archivedAtMillis: Long = 0L
 )
 
 enum class DeviceOrientation {
@@ -72,6 +102,42 @@ enum class DeviceOrientation {
 enum class NavigationMode {
     THREE_BUTTON,
     GESTURE
+}
+
+enum class GestureBackSensitivity(
+    val label: String,
+    val stripWidthDp: Int
+) {
+    LOW("Narrow", 18),
+    MEDIUM("Balanced", 24),
+    HIGH("Wide", 32);
+
+    companion object {
+        fun fromName(name: String?): GestureBackSensitivity =
+            entries.firstOrNull { it.name == name } ?: MEDIUM
+    }
+}
+
+data class GestureNavSettings(
+    val backEdgeSensitivity: GestureBackSensitivity = GestureBackSensitivity.MEDIUM,
+    val showGesturePill: Boolean = true
+)
+
+enum class ThemePreferenceMode(val label: String) {
+    DARK("Dark"),
+    LIGHT("Light"),
+    SYSTEM("System");
+
+    fun resolveDark(systemIsDark: Boolean): Boolean = when (this) {
+        DARK -> true
+        LIGHT -> false
+        SYSTEM -> systemIsDark
+    }
+
+    companion object {
+        fun fromName(name: String?, fallbackDark: Boolean = true): ThemePreferenceMode =
+            entries.firstOrNull { it.name == name } ?: if (fallbackDark) DARK else LIGHT
+    }
 }
 
 enum class VirtualModal {
@@ -92,20 +158,33 @@ data class SmartphoneUiState(
     val network: NetworkStatus = NetworkStatus(),
     val region: RegionalConfig = RegionalConfig(),
     val notifications: List<StatusNotification> = emptyList(),
+    val notificationHistory: List<NotificationHistoryEntry> = emptyList(),
+    val isNotificationHistoryEnabled: Boolean = true,
+    val activeShadeTab: NotificationShadeTab = NotificationShadeTab.ACTIVE,
+    val selectedNotificationFilter: NotificationCategory? = null,
     val isShadeExpanded: Boolean = false,
     val isScreenAwake: Boolean = true,
     val isFramedMode: Boolean = true,
     val orientation: DeviceOrientation = DeviceOrientation.PORTRAIT,
     val navigationMode: NavigationMode = NavigationMode.THREE_BUTTON,
+    val gestureSettings: GestureNavSettings = GestureNavSettings(),
     val isDarkDisplay: Boolean = true,
+    val themePreferenceMode: ThemePreferenceMode = ThemePreferenceMode.DARK,
+    val isOledDarkEnabled: Boolean = false,
     val isDoNotDisturb: Boolean = false,
     val isWifiEnabled: Boolean = true,
     val isBluetoothEnabled: Boolean = true,
+    val selectedWifiSsid: String = "ProEdu-5G",
+    val connectedBluetoothDeviceIds: Set<String> = setOf("bt_buds"),
     val isFlashlightEnabled: Boolean = false,
     val isAirplaneMode: Boolean = false,
+    val developerModeTapCount: Int = 0,
+    val isDeveloperModeUnlocked: Boolean = false,
     val screenBrightness: Float = 0.92f,
     val mediaVolume: Int = 70,
+    val preMuteMediaVolume: Int = 70,
     val showVolumeHud: Boolean = false,
+    val isVolumePanelExpanded: Boolean = false,
     val isRecentsOpen: Boolean = false,
     val isAppDrawerOpen: Boolean = false,
     val drawerSearchQuery: String = "",
@@ -122,6 +201,25 @@ data class SmartphoneUiState(
     val homeLayout: HomeScreenLayoutState = HomeScreenLayoutState(),
     val lastHardwareEvent: String = "Ready"
 ) {
+    val unreadNotificationCount: Int
+        get() = notifications.count { it.isUnread }
+
+    val wifiStatusSummary: String
+        get() = when {
+            isAirplaneMode -> "Airplane Mode active"
+            !isWifiEnabled -> "Off"
+            effectiveNetwork.isConnected -> "Connected • $selectedWifiSsid"
+            else -> "On • ${effectiveNetwork.label}"
+        }
+
+    val bluetoothStatusSummary: String
+        get() = when {
+            isAirplaneMode -> "Off (Airplane Mode)"
+            !isBluetoothEnabled -> "Off"
+            connectedBluetoothDeviceIds.isEmpty() -> "On • Ready to pair"
+            else -> "On • ${connectedBluetoothDeviceIds.size} connected"
+        }
+
     /**
      * Effective radio status shown in the virtual status bar and Quick Settings,
      * layering user Quick Settings toggles (Airplane Mode / Wi-Fi) over live device telemetry.

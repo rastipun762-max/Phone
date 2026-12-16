@@ -1,6 +1,7 @@
 package com.example.simulator.ui
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,6 +42,8 @@ import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlashlightOff
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Gesture
@@ -65,11 +68,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -90,10 +98,13 @@ import com.example.R
 import com.example.simulator.model.DeviceOrientation
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.NotificationCategory
+import com.example.simulator.model.NotificationShadeTab
 import com.example.simulator.model.SmartphoneUiState
+import com.example.simulator.model.VirtualAppId
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.PhoneShadeSurfaceDark
 import com.example.ui.theme.PhoneShadeSurfaceLight
+import com.example.ui.theme.PhoneShadeSurfaceOled
 import com.example.ui.theme.PhoneTileActiveDark
 import com.example.ui.theme.PhoneTileActiveLight
 import com.example.ui.theme.PhoneTileInactiveDark
@@ -124,11 +135,25 @@ fun QuickSettingsShade(
     onToggleAirplaneMode: () -> Unit = {},
     onOpenSettings: () -> Unit = onOpenBatterySettings,
     onPressPower: () -> Unit = {},
+    onSelectShadeTab: (NotificationShadeTab) -> Unit = {},
+    onSelectNotificationFilter: (NotificationCategory?) -> Unit = {},
+    onMarkNotificationRead: (String) -> Unit = {},
+    onMarkAllNotificationsRead: () -> Unit = {},
+    onReplyToNotification: (String, String) -> Unit = { _, _ -> },
+    onOpenNotificationTarget: (String) -> Unit = {},
+    onSnoozeNotification: (String) -> Unit = {},
+    onToggleNotificationHistory: () -> Unit = {},
+    onRestoreNotificationFromHistory: (String) -> Unit = {},
+    onDeleteHistoryEntry: (String) -> Unit = {},
+    onClearNotificationHistory: () -> Unit = {},
+    onLaunchAppFromHistory: (VirtualAppId) -> Unit = {},
+    onSendDemoNotification: () -> Unit = {},
     pullProgress: Float? = null,
     onHandleDragDelta: ((Float) -> Unit)? = null,
     onHandleDragEnd: ((Float) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    var isQuickTilesExpanded by rememberSaveable { mutableStateOf(false) }
     val animatedOpenProgress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = spring(
@@ -141,9 +166,31 @@ fun QuickSettingsShade(
     if (effectiveProgress <= 0.01f && !visible) return
 
     val isDark = state.isDarkDisplay
-    val shadeBg = if (isDark) PhoneShadeSurfaceDark.copy(alpha = 0.96f) else PhoneShadeSurfaceLight.copy(alpha = 0.97f)
-    val primaryText = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-    val secondaryText = if (isDark) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val targetShadeBg = when {
+        isDark && state.isOledDarkEnabled -> PhoneShadeSurfaceOled
+        isDark -> PhoneShadeSurfaceDark.copy(alpha = 0.96f)
+        else -> PhoneShadeSurfaceLight.copy(alpha = 0.97f)
+    }
+    val shadeBg by animateColorAsState(
+        targetValue = targetShadeBg,
+        animationSpec = tween(durationMillis = 220),
+        label = "qs_shade_bg"
+    )
+    val primaryText by animateColorAsState(
+        targetValue = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(durationMillis = 220),
+        label = "qs_primary_text"
+    )
+    val secondaryText by animateColorAsState(
+        targetValue = if (isDark) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = tween(durationMillis = 220),
+        label = "qs_secondary_text"
+    )
+    val controlSurfaceBg by animateColorAsState(
+        targetValue = if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight,
+        animationSpec = tween(durationMillis = 220),
+        label = "qs_control_surface_bg"
+    )
     val effectiveNet = state.effectiveNetwork
 
     Box(
@@ -311,7 +358,7 @@ fun QuickSettingsShade(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight)
+                            .background(controlSurfaceBg)
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -342,6 +389,102 @@ fun QuickSettingsShade(
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.width(34.dp)
                         )
+                    }
+
+                    // Instant System-Wide Dark Mode Toggle Switch Bar
+                    Surface(
+                        color = controlSurfaceBg,
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isDark) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                            } else {
+                                Color.Black.copy(alpha = 0.06f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .clickable(
+                                role = Role.Switch,
+                                onClick = onToggleDisplayTheme
+                            )
+                            .testTag("qs_dark_mode_row")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 56.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isDark) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                                            } else {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    AnimatedContent(
+                                        targetState = isDark,
+                                        transitionSpec = { fadeIn() togetherWith fadeOut() },
+                                        label = "qs_dark_mode_switch_icon"
+                                    ) { dark ->
+                                        Icon(
+                                            imageVector = if (dark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(R.string.dark_mode_title),
+                                        color = primaryText,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = when {
+                                            isDark && state.isOledDarkEnabled -> "AMOLED Pure Black • System-wide"
+                                            isDark -> "Dark Mode active • System-wide"
+                                            else -> "Light Mode active • System-wide"
+                                        },
+                                        color = secondaryText,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = isDark,
+                                onCheckedChange = { onToggleDisplayTheme() },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = MaterialTheme.colorScheme.primary
+                                ),
+                                modifier = Modifier.testTag("qs_dark_mode_switch")
+                            )
+                        }
                     }
 
                     // Quick Settings Interactive Grid (2 columns, Android 15 rounded pills)
@@ -398,36 +541,6 @@ fun QuickSettingsShade(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             QuickSettingTile(
-                                title = "Flashlight",
-                                subtitle = if (state.isFlashlightEnabled) "On • Torch active" else "Off",
-                                icon = if (state.isFlashlightEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-                                isActive = state.isFlashlightEnabled,
-                                activeColorOverride = if (state.isFlashlightEnabled) StatusWarningAmber else null,
-                                isDarkDisplay = isDark,
-                                onClick = onToggleFlashlight,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("qs_tile_flashlight")
-                            )
-                            QuickSettingTile(
-                                title = "Airplane Mode",
-                                subtitle = if (state.isAirplaneMode) "On • Radios off" else "Off",
-                                icon = Icons.Rounded.AirplanemodeActive,
-                                isActive = state.isAirplaneMode,
-                                activeColorOverride = if (state.isAirplaneMode) StatusWarningAmber else null,
-                                isDarkDisplay = isDark,
-                                onClick = onToggleAirplaneMode,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("qs_tile_airplane")
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            QuickSettingTile(
                                 title = "Dark Theme",
                                 subtitle = if (state.isDarkDisplay) "On • Dark Mode" else "Off • Light Mode",
                                 icon = if (state.isDarkDisplay) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
@@ -451,99 +564,167 @@ fun QuickSettingsShade(
                             )
                         }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            QuickSettingTile(
-                                title = "Battery Saver",
-                                subtitle = if (state.batterySettings.isPowerSaverEnabled) {
-                                    "Active (${state.battery.levelPercent}%)"
-                                } else {
-                                    "Off (${state.battery.levelPercent}%)"
-                                },
-                                icon = Icons.Rounded.BatterySaver,
-                                isActive = state.batterySettings.isPowerSaverEnabled,
-                                isDarkDisplay = isDark,
-                                onClick = onToggleBatterySaver,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("qs_tile_battery_saver")
-                            )
-                            QuickSettingTile(
-                                title = "Orientation",
-                                subtitle = if (state.orientation == DeviceOrientation.PORTRAIT) "Portrait" else "Landscape",
-                                icon = Icons.Rounded.ScreenRotation,
-                                isActive = state.orientation == DeviceOrientation.LANDSCAPE,
-                                isDarkDisplay = isDark,
-                                onClick = onToggleOrientation,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("qs_tile_orientation")
-                            )
-                        }
+                        AnimatedVisibility(visible = isQuickTilesExpanded) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    QuickSettingTile(
+                                        title = "Flashlight",
+                                        subtitle = if (state.isFlashlightEnabled) "On • Torch active" else "Off",
+                                        icon = if (state.isFlashlightEnabled) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                                        isActive = state.isFlashlightEnabled,
+                                        activeColorOverride = if (state.isFlashlightEnabled) StatusWarningAmber else null,
+                                        isDarkDisplay = isDark,
+                                        onClick = onToggleFlashlight,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("qs_tile_flashlight")
+                                    )
+                                    QuickSettingTile(
+                                        title = "Airplane Mode",
+                                        subtitle = if (state.isAirplaneMode) "On • Radios off" else "Off",
+                                        icon = Icons.Rounded.AirplanemodeActive,
+                                        isActive = state.isAirplaneMode,
+                                        activeColorOverride = if (state.isAirplaneMode) StatusWarningAmber else null,
+                                        isDarkDisplay = isDark,
+                                        onClick = onToggleAirplaneMode,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("qs_tile_airplane")
+                                    )
+                                }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            QuickSettingTile(
-                                title = "Clock Format",
-                                subtitle = if (state.region.use24HourFormat) "24-hour" else "12-hour (${state.region.countryCode})",
-                                icon = Icons.Rounded.Schedule,
-                                isActive = !state.region.use24HourFormat,
-                                isDarkDisplay = isDark,
-                                onClick = onToggleTimeFormat,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("qs_tile_clock")
-                            )
-                            QuickSettingTile(
-                                title = "System Nav",
-                                subtitle = if (state.navigationMode == NavigationMode.THREE_BUTTON) "3-Button" else "Gesture Pill",
-                                icon = if (state.navigationMode == NavigationMode.THREE_BUTTON) Icons.Rounded.TouchApp else Icons.Rounded.Gesture,
-                                isActive = state.navigationMode == NavigationMode.GESTURE,
-                                isDarkDisplay = isDark,
-                                onClick = onToggleNavigationMode,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("qs_tile_nav")
-                            )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    QuickSettingTile(
+                                        title = "Battery Saver",
+                                        subtitle = if (state.batterySettings.isPowerSaverEnabled) {
+                                            "Active (${state.battery.levelPercent}%)"
+                                        } else {
+                                            "Off (${state.battery.levelPercent}%)"
+                                        },
+                                        icon = Icons.Rounded.BatterySaver,
+                                        isActive = state.batterySettings.isPowerSaverEnabled,
+                                        isDarkDisplay = isDark,
+                                        onClick = onToggleBatterySaver,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("qs_tile_battery_saver")
+                                    )
+                                    QuickSettingTile(
+                                        title = "Orientation",
+                                        subtitle = if (state.orientation == DeviceOrientation.PORTRAIT) "Portrait" else "Landscape",
+                                        icon = Icons.Rounded.ScreenRotation,
+                                        isActive = state.orientation == DeviceOrientation.LANDSCAPE,
+                                        isDarkDisplay = isDark,
+                                        onClick = onToggleOrientation,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("qs_tile_orientation")
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    QuickSettingTile(
+                                        title = "Clock Format",
+                                        subtitle = if (state.region.use24HourFormat) "24-hour" else "12-hour (${state.region.countryCode})",
+                                        icon = Icons.Rounded.Schedule,
+                                        isActive = !state.region.use24HourFormat,
+                                        isDarkDisplay = isDark,
+                                        onClick = onToggleTimeFormat,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("qs_tile_clock")
+                                    )
+                                    QuickSettingTile(
+                                        title = "System Nav",
+                                        subtitle = if (state.navigationMode == NavigationMode.THREE_BUTTON) "3-Button" else "Gesture Pill",
+                                        icon = if (state.navigationMode == NavigationMode.THREE_BUTTON) Icons.Rounded.TouchApp else Icons.Rounded.Gesture,
+                                        isActive = state.navigationMode == NavigationMode.GESTURE,
+                                        isDarkDisplay = isDark,
+                                        onClick = onToggleNavigationMode,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("qs_tile_nav")
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    // Compact Android 15 Quick Actions Footer Row (Network Info, Battery, Settings, Power)
+                    // Compact Android 15 Quick Actions Footer Row (Expand Tiles, Network Info, Settings, Power)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Surface(
-                            color = if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight,
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 40.dp)
-                                .clip(RoundedCornerShape(50))
-                                .clickable(onClick = onOpenInspector)
-                                .testTag("qs_action_status_inspector")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Surface(
+                                color = if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 38.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { isQuickTilesExpanded = !isQuickTilesExpanded }
+                                    .testTag("qs_expand_tiles_button")
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.NetworkCheck,
-                                    contentDescription = null,
-                                    tint = if (effectiveNet.isConnected) StatusOnlineGreen else secondaryText,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Network & Device Info",
-                                    color = primaryText,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isQuickTilesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                        contentDescription = null,
+                                        tint = primaryText,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = if (isQuickTilesExpanded) "Less" else "More tiles",
+                                        color = primaryText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                color = if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight,
+                                shape = RoundedCornerShape(50),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 38.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(onClick = onOpenInspector)
+                                    .testTag("qs_action_status_inspector")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NetworkCheck,
+                                        contentDescription = null,
+                                        tint = if (effectiveNet.isConnected) StatusOnlineGreen else secondaryText,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Info",
+                                        color = primaryText,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
                         }
 
@@ -552,7 +733,7 @@ fun QuickSettingsShade(
                                 color = if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight,
                                 shape = CircleShape,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onOpenSettings)
                                     .testTag("qs_action_open_settings")
@@ -562,7 +743,7 @@ fun QuickSettingsShade(
                                         imageVector = Icons.Rounded.Settings,
                                         contentDescription = "Open Settings",
                                         tint = primaryText,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -571,7 +752,7 @@ fun QuickSettingsShade(
                                 color = if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight,
                                 shape = CircleShape,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(38.dp)
                                     .clip(CircleShape)
                                     .clickable(onClick = onPressPower)
                                     .testTag("qs_action_power")
@@ -581,7 +762,7 @@ fun QuickSettingsShade(
                                         imageVector = Icons.Rounded.PowerSettingsNew,
                                         contentDescription = "Sleep Screen",
                                         tint = primaryText,
-                                        modifier = Modifier.size(18.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -590,131 +771,28 @@ fun QuickSettingsShade(
 
                     HorizontalDivider(color = primaryText.copy(alpha = 0.10f))
 
-                    // Notifications Section
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "Notifications (${state.notifications.size})",
-                            color = primaryText,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-                        if (state.notifications.isNotEmpty()) {
-                            TextButton(
-                                onClick = onClearAllNotifications,
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .testTag("clear_notifications_button")
-                            ) {
-                                Text("Clear all")
-                            }
-                        }
-                    }
-
-                    if (state.notifications.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight)
-                                .padding(vertical = 18.dp, horizontal = 16.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsNone,
-                                contentDescription = null,
-                                tint = secondaryText,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Text(
-                                text = "No active notifications",
-                                color = secondaryText,
-                                fontSize = 13.sp
-                            )
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            state.notifications.forEach { notif ->
-                                val notifIcon = when (notif.category) {
-                                    NotificationCategory.SYSTEM -> Icons.Rounded.Notifications
-                                    NotificationCategory.SECURITY -> Icons.Rounded.Security
-                                    NotificationCategory.NETWORK -> Icons.Rounded.Wifi
-                                    NotificationCategory.UPDATE -> Icons.Rounded.SystemUpdate
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(18.dp))
-                                        .background(if (isDark) PhoneTileInactiveDark else PhoneTileInactiveLight)
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = notifIcon,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Text(
-                                                text = notif.title,
-                                                color = primaryText,
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f, fill = false)
-                                            )
-                                            Text(
-                                                text = "• ${notif.timestampLabel}",
-                                                color = secondaryText,
-                                                fontSize = 11.sp
-                                            )
-                                        }
-                                        Text(
-                                            text = notif.body,
-                                            color = secondaryText,
-                                            fontSize = 12.sp,
-                                            lineHeight = 16.sp
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { onDismissNotification(notif.id) },
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .testTag("dismiss_notif_${notif.id}")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Dismiss ${notif.title}",
-                                            tint = secondaryText,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    // Interactive Notification Shade & History Panel
+                    NotificationShadeSection(
+                        state = state,
+                        isDark = isDark,
+                        primaryText = primaryText,
+                        secondaryText = secondaryText,
+                        onSelectTab = onSelectShadeTab,
+                        onSelectFilter = onSelectNotificationFilter,
+                        onDismissNotification = onDismissNotification,
+                        onClearAllNotifications = onClearAllNotifications,
+                        onMarkNotificationRead = onMarkNotificationRead,
+                        onMarkAllRead = onMarkAllNotificationsRead,
+                        onReplyToNotification = onReplyToNotification,
+                        onOpenNotificationTarget = onOpenNotificationTarget,
+                        onSnoozeNotification = onSnoozeNotification,
+                        onToggleHistoryEnabled = onToggleNotificationHistory,
+                        onRestoreFromHistory = onRestoreNotificationFromHistory,
+                        onDeleteHistoryEntry = onDeleteHistoryEntry,
+                        onClearHistory = onClearNotificationHistory,
+                        onLaunchAppFromHistory = onLaunchAppFromHistory,
+                        onSendDemoNotification = onSendDemoNotification
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                 }
 

@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,11 +50,24 @@ class MainActivity : ComponentActivity() {
             val cameraUiState by cameraViewModel.uiState.collectAsStateWithLifecycle()
             val virtualAppsUiState by virtualAppsViewModel.uiState.collectAsStateWithLifecycle()
 
+            val systemInDark = isSystemInDarkTheme()
+
+            LaunchedEffect(systemInDark, uiState.themePreferenceMode) {
+                viewModel.syncSystemDarkTheme(systemInDark)
+            }
+
             LaunchedEffect(playStoreUiState.installedAppIds) {
                 viewModel.syncInstalledApps(playStoreUiState.installedAppIds)
             }
 
-            val hasActiveOverlay = uiState.isShadeExpanded ||
+            LaunchedEffect(playStoreViewModel) {
+                playStoreViewModel.updateNotices.collect { notice ->
+                    viewModel.postPlayStoreUpdateNotification(notice.title, notice.body)
+                }
+            }
+
+            val hasActiveOverlay = uiState.showVolumeHud ||
+                uiState.isShadeExpanded ||
                 uiState.isRecentsOpen ||
                 uiState.isAppDrawerOpen ||
                 uiState.activeAppId != null ||
@@ -122,7 +136,10 @@ class MainActivity : ComponentActivity() {
                 handleBack()
             }
 
-            ProEduTheme(darkTheme = uiState.isDarkDisplay) {
+            ProEduTheme(
+                darkTheme = uiState.isDarkDisplay,
+                oledDark = uiState.isOledDarkEnabled
+            ) {
                 SmartphoneShellScreen(
                     state = uiState,
                     onToggleFrameMode = viewModel::toggleFrameMode,
@@ -188,7 +205,15 @@ class MainActivity : ComponentActivity() {
                             onRunNetworkDiagnostics = viewModel::runNetworkDiagnostics,
                             onResetAllDefaults = viewModel::resetAllSettingsToDefaults,
                             onUpdateHomeLayout = viewModel::updateHomeLayout,
-                            onResetHomeLayout = viewModel::resetHomeLayout
+                            onResetHomeLayout = viewModel::resetHomeLayout,
+                            onSetThemeMode = { mode -> viewModel.setThemePreferenceMode(mode, systemInDark) },
+                            onToggleOledDark = viewModel::toggleOledDarkMode,
+                            onToggleWifi = viewModel::toggleWifi,
+                            onToggleBluetooth = viewModel::toggleBluetooth,
+                            onToggleAirplaneMode = viewModel::toggleAirplaneMode,
+                            onSelectWifiSsid = viewModel::selectWifiSsid,
+                            onToggleBluetoothDevice = viewModel::toggleBluetoothDevice,
+                            onTapBuildNumber = viewModel::tapBuildNumber
                         )
                     },
                     calculatorContent = {
@@ -239,6 +264,26 @@ class MainActivity : ComponentActivity() {
                     onToggleFlashlight = viewModel::toggleFlashlight,
                     onToggleAirplaneMode = viewModel::toggleAirplaneMode,
                     onOpenSettingsFromShade = viewModel::openSettingsFromShade,
+                    onSelectShadeTab = viewModel::selectShadeTab,
+                    onSelectNotificationFilter = viewModel::selectNotificationFilter,
+                    onMarkNotificationRead = viewModel::markNotificationRead,
+                    onMarkAllNotificationsRead = viewModel::markAllNotificationsRead,
+                    onReplyToNotification = viewModel::replyToNotification,
+                    onOpenNotificationTarget = viewModel::openNotificationTarget,
+                    onSnoozeNotification = viewModel::snoozeNotification,
+                    onToggleNotificationHistory = viewModel::toggleNotificationHistoryEnabled,
+                    onRestoreNotificationFromHistory = viewModel::restoreNotificationFromHistory,
+                    onDeleteHistoryEntry = viewModel::deleteHistoryEntry,
+                    onClearNotificationHistory = viewModel::clearNotificationHistory,
+                    onSendDemoNotification = viewModel::sendIncomingDemoNotification,
+                    onSetMediaVolume = viewModel::setMediaVolume,
+                    onSetRingVolume = viewModel::setRingVolume,
+                    onSetNotificationVolume = viewModel::setNotificationVolume,
+                    onToggleMuteMedia = viewModel::toggleMuteMedia,
+                    onToggleVolumePanelExpanded = viewModel::toggleVolumePanelExpanded,
+                    onSetVolumeHudInteracting = viewModel::setVolumeHudInteracting,
+                    onDismissVolumeHud = viewModel::dismissVolumeHud,
+                    onOpenSoundSettings = viewModel::openSoundSettingsPage,
                     calendarEvents = virtualAppsUiState.calendarEvents
                 )
             }

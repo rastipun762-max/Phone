@@ -27,8 +27,22 @@
     <string name="theme_toggle_desc">Switch between Dark and Light theme</string>
     <string name="theme_dark_label">Dark</string>
     <string name="theme_light_label">Light</string>
+    <string name="theme_system_label">System</string>
+    <string name="dark_mode_title">Dark Mode</string>
+    <string name="dark_mode_subtitle_on">Dark system surfaces active across all apps</string>
+    <string name="dark_mode_subtitle_off">Light system surfaces active across all apps</string>
+    <string name="oled_dark_mode_title">Pure Black (AMOLED) Dark</string>
+    <string name="oled_dark_mode_subtitle">True #000000 backgrounds when Dark Mode is active</string>
     <string name="roblox_app_title">Roblox Games</string>
     <string name="roblox_arcade_subtitle">Arcade &amp; Roblox.com</string>
     <string name="play_store_title">Play Store</string>
     <string name="play_store_subtitle">Pro Edu Store &amp; Play Web</string>
+    <string name="volume_panel_title">Volume</string>
+    <string name="volume_media_label">Media</string>
+    <string name="volume_ring_label">Ring &amp; calls</string>
+    <string name="volume_notifications_label">Notifications</string>
+    <string name="volume_mute_desc">Mute or unmute media</string>
+    <string name="volume_expand_desc">Expand volume sliders</string>
+    <string name="volume_collapse_desc">Collapse volume panel</string>
+    <string name="volume_settings_label">Sound settings</string>
 </resources>

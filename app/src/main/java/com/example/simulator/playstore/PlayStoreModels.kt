@@ -50,13 +50,7 @@ object PlayStoreCatalog {
         VirtualAppId.SETTINGS
     )
 
-    val defaultPendingUpdates: Set<VirtualAppId> = setOf(
-        VirtualAppId.ROBLOX,
-        VirtualAppId.CHROME,
-        VirtualAppId.YOUTUBE,
-        VirtualAppId.CALCULATOR,
-        VirtualAppId.NOTES
-    )
+    val defaultPendingUpdates: Set<VirtualAppId> = VirtualAppId.entries.toSet()
 
     val webShortcuts: List<PlayWebShortcut> = listOf(
         PlayWebShortcut("apps", "Apps", "https://play.google.com/store/apps"),
@@ -249,15 +243,28 @@ object PlayStoreCatalog {
             officialPlayUrl = "https://play.google.com/store/apps/details?id=com.google.android.contacts"
         ),
         PlayStoreListing(
+            appId = VirtualAppId.PLAY_STORE,
+            title = "Google Play Store",
+            developer = "Pro Edu Store Services",
+            filterCategory = PlayStoreFilter.GOOGLE,
+            sizeMb = 28,
+            version = "44.2.18",
+            updatedVersion = "44.2.19",
+            description = "Browse, update, and manage all apps, games, and web portals across your Pro Edu virtual smartphone.",
+            whatsNew = "Faster parallel batch verification and Play Protect delta patches.",
+            isRemovable = false,
+            officialPlayUrl = "https://play.google.com/store/apps"
+        ),
+        PlayStoreListing(
             appId = VirtualAppId.SETTINGS,
             title = "Settings",
             developer = "Pro Edu OS",
             filterCategory = PlayStoreFilter.TOOLS,
             sizeMb = 22,
             version = "15.0",
-            updatedVersion = "15.0",
+            updatedVersion = "15.1",
             description = "Configure region, timezone, wallpaper, dark/light theme, sound profiles, battery display, and network diagnostics.",
-            whatsNew = "Integrated live battery inspector and quick theme sync.",
+            whatsNew = "Integrated live battery inspector, OLED dark theme, and quick theme sync.",
             isRemovable = false,
             officialPlayUrl = null
         )
@@ -322,6 +329,26 @@ object PlayStoreUrlHelper {
     }
 }
 
+enum class AutoUpdatePolicy(val label: String, val subtitle: String) {
+    WIFI_ONLY("Over Wi-Fi only", "Auto-update apps when connected to Wi-Fi"),
+    ANY_NETWORK("Over any network", "Data charges may apply"),
+    DISABLED("Don't auto-update", "Update apps manually only");
+
+    companion object {
+        fun fromName(name: String?): AutoUpdatePolicy =
+            entries.firstOrNull { it.name == name } ?: WIFI_ONLY
+    }
+}
+
+data class UpdateHistoryRecord(
+    val appId: VirtualAppId,
+    val appTitle: String,
+    val fromVersion: String,
+    val toVersion: String,
+    val sizeMb: Int,
+    val updatedAtLabel: String
+)
+
 enum class AppInstallPhase(val shortLabel: String) {
     PENDING("Pending"),
     DOWNLOADING("Downloading"),
@@ -355,6 +382,27 @@ data class AppInstallProgress(
     }
 }
 
+object PlayStoreVersionHelper {
+    /**
+     * Computes a clean semantic version string shifted by [wave] release cycles
+     * so repeated "Check for updates" & "Update All" runs advance versions realistically.
+     */
+    fun versionForWave(baseVersion: String, wave: Int): String {
+        if (wave <= 0) return baseVersion
+        val parts = baseVersion.split(".")
+        if (parts.isEmpty()) return "$baseVersion.$wave"
+        val mutable = parts.toMutableList()
+        val lastIdx = mutable.lastIndex
+        val lastNum = mutable[lastIdx].toIntOrNull()
+        return if (lastNum != null) {
+            mutable[lastIdx] = (lastNum + wave).toString()
+            mutable.joinToString(".")
+        } else {
+            "$baseVersion.$wave"
+        }
+    }
+}
+
 data class PlayStoreUiState(
     val selectedTab: PlayStoreTab = PlayStoreTab.STORE,
     val searchQuery: String = "",
@@ -365,10 +413,21 @@ data class PlayStoreUiState(
     val recentlyCompletedIds: Set<VirtualAppId> = emptySet(),
     val updatedAppIds: Set<VirtualAppId> = emptySet(),
     val pendingUpdateIds: Set<VirtualAppId> = PlayStoreCatalog.defaultPendingUpdates,
+    val updateWave: Int = 0,
+    val isCheckingForUpdates: Boolean = false,
+    val lastCheckedLabel: String = "Just now",
+    val autoUpdatePolicy: AutoUpdatePolicy = AutoUpdatePolicy.WIFI_ONLY,
+    val updateHistory: List<UpdateHistoryRecord> = emptyList(),
+    val playStoreBuildVersion: String = "44.2.18",
+    val playStoreHasSelfUpdate: Boolean = true,
+    val isUpdatingPlayStore: Boolean = false,
     val isUpdatingAll: Boolean = false,
     val batchUpdateCompletedCount: Int = 0,
     val batchUpdateTotalCount: Int = 0,
     val batchActiveSubProgress: Float = 0f,
+    val batchActiveAppTitle: String? = null,
+    val batchTotalMb: Int = 0,
+    val batchCompletedMb: Int = 0,
     val webUrl: String = PlayStoreUrlHelper.PLAY_WEB_HOME,
     val webTitle: String = "Google Play",
     val webSearchInput: String = "",
@@ -381,6 +440,33 @@ data class PlayStoreUiState(
 ) {
     val installingProgress: Map<VirtualAppId, Float>
         get() = installTasks.mapValues { it.value.progress }
+
+    fun currentVersionOf(listing: PlayStoreListing): String {
+        if (listing.appId == VirtualAppId.PLAY_STORE) return playStoreBuildVersion
+        val isUpdated = listing.appId in updatedAppIds
+        val base = if (isUpdated) listing.updatedVersion else listing.version
+        return PlayStoreVersionHelper.versionForWave(base, updateWave)
+    }
+
+    fun targetUpdateVersionOf(listing: PlayStoreListing): String {
+        if (listing.appId == VirtualAppId.PLAY_STORE) {
+            return if (playStoreHasSelfUpdate) {
+                PlayStoreVersionHelper.versionForWave(playStoreBuildVersion, 1)
+            } else {
+                playStoreBuildVersion
+            }
+        }
+        val waveShift = if (listing.appId in updatedAppIds) updateWave + 1 else updateWave
+        return PlayStoreVersionHelper.versionForWave(listing.updatedVersion, waveShift)
+    }
+
+    val pendingUpdateListings: List<PlayStoreListing>
+        get() = PlayStoreCatalog.allListings.filter {
+            it.appId in installedAppIds && it.appId in pendingUpdateIds
+        }
+
+    val pendingUpdateTotalMb: Int
+        get() = pendingUpdateListings.sumOf { it.sizeMb }
 
     val filteredListings: List<PlayStoreListing>
         get() {

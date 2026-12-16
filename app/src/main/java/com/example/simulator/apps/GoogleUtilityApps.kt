@@ -253,10 +253,15 @@ fun MapsAppBody(
                 .fillMaxWidth()
                 .aspectRatio(1.32f)
         ) {
+            val isDarkMap = MaterialTheme.colorScheme.background.red < 0.5f
+            val mapBgColor = if (isDarkMap) Color(0xFF0E1B2B) else Color(0xFFE8F1FA)
+            val mapGridColor = if (isDarkMap) Color(0xFF1E324B) else Color(0xFFCBD5E1)
+            val mapRouteColor = if (isDarkMap) ProEduCyan else MaterialTheme.colorScheme.primary
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0E1B2B))
+                    .background(mapBgColor)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val w = size.width
@@ -269,15 +274,15 @@ fun MapsAppBody(
                     // City street grid
                     for (i in 1..7) {
                         val p = i / 8f
-                        drawLine(Color(0xFF1E324B), Offset(0f, ty(p)), Offset(w, ty(p)), strokeWidth = 2f)
-                        drawLine(Color(0xFF1E324B), Offset(tx(p), 0f), Offset(tx(p), h), strokeWidth = 2f)
+                        drawLine(mapGridColor, Offset(0f, ty(p)), Offset(w, ty(p)), strokeWidth = 2f)
+                        drawLine(mapGridColor, Offset(tx(p), 0f), Offset(tx(p), h), strokeWidth = 2f)
                     }
 
                     // Route line
                     val fromPt = Offset(tx(origin.xNorm), ty(origin.yNorm))
                     val toPt = Offset(tx(destination.xNorm), ty(destination.yNorm))
                     drawLine(
-                        color = ProEduCyan,
+                        color = mapRouteColor,
                         start = fromPt,
                         end = toPt,
                         strokeWidth = 6f,

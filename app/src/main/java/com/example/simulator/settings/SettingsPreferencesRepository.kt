@@ -12,6 +12,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.example.simulator.model.HomeLayoutReducer
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.RegionalConfig
+import com.example.simulator.model.ThemePreferenceMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -36,7 +37,12 @@ class SettingsPreferencesRepository(context: Context) {
 
         val WALLPAPER_ID = stringPreferencesKey("display_wallpaper_id")
         val DARK_DISPLAY = booleanPreferencesKey("display_dark_theme")
+        val THEME_PREFERENCE_MODE = stringPreferencesKey("display_theme_mode")
+        val OLED_DARK_ENABLED = booleanPreferencesKey("display_oled_dark")
         val DO_NOT_DISTURB = booleanPreferencesKey("system_do_not_disturb")
+        val WIFI_ENABLED = booleanPreferencesKey("radio_wifi_enabled")
+        val BLUETOOTH_ENABLED = booleanPreferencesKey("radio_bluetooth_enabled")
+        val WIFI_SSID = stringPreferencesKey("radio_wifi_ssid")
         val SCREEN_BRIGHTNESS = floatPreferencesKey("display_brightness")
         val NAVIGATION_MODE = stringPreferencesKey("system_navigation_mode")
         val FRAMED_MODE = booleanPreferencesKey("system_framed_mode")
@@ -76,7 +82,15 @@ class SettingsPreferencesRepository(context: Context) {
             ),
             selectedWallpaper = WallpaperOption.fromId(prefs[Keys.WALLPAPER_ID]),
             isDarkDisplay = prefs[Keys.DARK_DISPLAY] ?: true,
+            themePreferenceMode = ThemePreferenceMode.fromName(
+                name = prefs[Keys.THEME_PREFERENCE_MODE],
+                fallbackDark = prefs[Keys.DARK_DISPLAY] ?: true
+            ),
+            isOledDarkEnabled = prefs[Keys.OLED_DARK_ENABLED] ?: false,
             isDoNotDisturb = prefs[Keys.DO_NOT_DISTURB] ?: false,
+            isWifiEnabled = prefs[Keys.WIFI_ENABLED] ?: true,
+            isBluetoothEnabled = prefs[Keys.BLUETOOTH_ENABLED] ?: true,
+            selectedWifiSsid = prefs[Keys.WIFI_SSID] ?: "ProEdu-5G",
             screenBrightness = (prefs[Keys.SCREEN_BRIGHTNESS] ?: 0.92f).coerceIn(0.35f, 1.0f),
             navigationMode = navMode,
             isFramedMode = prefs[Keys.FRAMED_MODE] ?: true,
@@ -114,7 +128,12 @@ class SettingsPreferencesRepository(context: Context) {
 
             prefs[Keys.WALLPAPER_ID] = settings.selectedWallpaper.id
             prefs[Keys.DARK_DISPLAY] = settings.isDarkDisplay
+            prefs[Keys.THEME_PREFERENCE_MODE] = settings.themePreferenceMode.name
+            prefs[Keys.OLED_DARK_ENABLED] = settings.isOledDarkEnabled
             prefs[Keys.DO_NOT_DISTURB] = settings.isDoNotDisturb
+            prefs[Keys.WIFI_ENABLED] = settings.isWifiEnabled
+            prefs[Keys.BLUETOOTH_ENABLED] = settings.isBluetoothEnabled
+            prefs[Keys.WIFI_SSID] = settings.selectedWifiSsid
             prefs[Keys.SCREEN_BRIGHTNESS] = settings.screenBrightness
             prefs[Keys.NAVIGATION_MODE] = settings.navigationMode.name
             prefs[Keys.FRAMED_MODE] = settings.isFramedMode

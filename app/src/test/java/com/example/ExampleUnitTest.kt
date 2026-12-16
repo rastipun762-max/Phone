@@ -18,6 +18,10 @@ import com.example.simulator.model.HomeWidgetType
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.NetworkStatus
 import com.example.simulator.model.NetworkTransportType
+import com.example.simulator.model.NotificationArchiveReason
+import com.example.simulator.model.NotificationCategory
+import com.example.simulator.model.NotificationCenterReducer
+import com.example.simulator.model.NotificationShadeTab
 import com.example.simulator.model.RegionalConfig
 import com.example.simulator.model.SmartphoneUiState
 import com.example.simulator.calculator.AngleUnit
@@ -33,13 +37,16 @@ import com.example.simulator.camera.CameraFormatters
 import com.example.simulator.camera.CameraPhotoEntry
 import com.example.simulator.camera.CameraTimer
 import com.example.simulator.camera.CameraUiState
+import com.example.simulator.model.ThemePreferenceMode
 import com.example.simulator.model.VirtualAppId
 import com.example.simulator.playstore.AppInstallPhase
 import com.example.simulator.playstore.AppInstallProgress
+import com.example.simulator.playstore.AutoUpdatePolicy
 import com.example.simulator.playstore.PlayStoreCatalog
 import com.example.simulator.playstore.PlayStoreFilter
 import com.example.simulator.playstore.PlayStoreUiState
 import com.example.simulator.playstore.PlayStoreUrlHelper
+import com.example.simulator.playstore.PlayStoreVersionHelper
 import com.example.simulator.roblox.ArcadeGameId
 import com.example.simulator.roblox.Camera3DState
 import com.example.simulator.roblox.OfficialRobloxShortcuts
@@ -71,6 +78,7 @@ import com.example.simulator.ui.EdgeGesturePolicy
 import com.example.simulator.ui.FeedbackCue
 import com.example.simulator.ui.FeedbackSoundSynthesis
 import com.example.simulator.ui.GestureSwitchDirection
+import com.example.simulator.ui.VolumeControlLogic
 import com.example.simulator.ui.dragDistanceToCornerDp
 import com.example.simulator.ui.dragDistanceToScale
 import com.example.simulator.ui.horizontalDragToProgress
@@ -602,6 +610,15 @@ class ExampleUnitTest {
                 product = "sdk_gphone64_x86_64"
             )
         )
+        assertTrue(
+            WebViewRecoveryPolicy.isEmulatorEnvironment(
+                fingerprint = "google/aosp_cf_x86_64_phone/vsoc_x86_64:15/...",
+                model = "Cuttlefish x86_64 phone",
+                manufacturer = "Google",
+                hardware = "cutf86",
+                product = "aosp_cf_x86_64_phone"
+            )
+        )
         assertFalse(
             WebViewRecoveryPolicy.isEmulatorEnvironment(
                 fingerprint = "google/husky/husky:15/AP3A...",
@@ -942,5 +959,210 @@ class ExampleUnitTest {
 
         // Invalid encoded string falls back cleanly to defaults
         assertEquals(HomeScreenLayoutState(), HomeLayoutReducer.decode("corrupted_payload"))
+    }
+
+    @Test
+    fun notificationCenterReducer_managesDismissReplySnoozeAndHistory() {
+        val base = SmartphoneUiState(
+            notifications = NotificationCenterReducer.initialActiveNotifications(),
+            notificationHistory = NotificationCenterReducer.initialNotificationHistory()
+        )
+        assertTrue(base.notifications.size >= 4)
+        assertTrue(base.notificationHistory.size >= 3)
+        assertTrue(base.unreadNotificationCount >= 3)
+
+        // Inline reply records reply text, marks read, and logs REPLIED entry in history
+        val msgId = base.notifications.first { it.supportsQuickReply }.id
+        val replied = NotificationCenterReducer.replyToNotification(
+            state = base,
+            notificationId = msgId,
+            replyText = "On my way!",
+            archivedAtLabel = "4:15 PM",
+            nowMillis = 10_000L
+        )
+        val repliedNotif = replied.notifications.first { it.id == msgId }
+        assertEquals("On my way!", repliedNotif.repliedText)
+        assertFalse(repliedNotif.isUnread)
+        assertEquals(NotificationArchiveReason.REPLIED, replied.notificationHistory.first().archivedReason)
+
+        // Dismiss moves notification from active list into history
+        val dismissed = NotificationCenterReducer.dismissNotification(
+            state = replied,
+            notificationId = msgId,
+            archivedAtLabel = "4:16 PM",
+            nowMillis = 11_000L
+        )
+        assertFalse(dismissed.notifications.any { it.id == msgId })
+        assertEquals(NotificationArchiveReason.DISMISSED, dismissed.notificationHistory.first().archivedReason)
+
+        // Restore brings history entry back into active notifications and switches to ACTIVE tab
+        val historyIdToRestore = dismissed.notificationHistory.first().id
+        val restored = NotificationCenterReducer.restoreFromHistory(
+            state = dismissed.copy(activeShadeTab = NotificationShadeTab.HISTORY),
+            historyId = historyIdToRestore,
+            restoredTimeLabel = "4:17 PM"
+        )
+        assertEquals(NotificationShadeTab.ACTIVE, restored.activeShadeTab)
+        assertFalse(restored.notificationHistory.any { it.id == historyIdToRestore })
+        assertTrue(restored.notifications.first().isUnread)
+
+        // Snooze removes notification temporarily and archives SNOOZED entry
+        val snoozeTargetId = restored.notifications.last().id
+        val (snoozedState, snoozedNotif) = NotificationCenterReducer.snoozeNotification(
+            state = restored,
+            notificationId = snoozeTargetId,
+            archivedAtLabel = "4:18 PM",
+            nowMillis = 12_000L
+        )
+        assertNotNull(snoozedNotif)
+        assertEquals(NotificationArchiveReason.SNOOZED, snoozedState.notificationHistory.first().archivedReason)
+
+        // Filtering active and history entries works accurately
+        val msgOnly = NotificationCenterReducer.filterActive(base.notifications, NotificationCategory.MESSAGES)
+        assertTrue(msgOnly.all { it.category == NotificationCategory.MESSAGES })
+        val replySearch = NotificationCenterReducer.filterHistory(replied.notificationHistory, "replied")
+        assertTrue(replySearch.isNotEmpty())
+
+        // Disabling history recording prevents dismissed alerts from being appended
+        val historyPaused = NotificationCenterReducer.dismissNotification(
+            state = base.copy(isNotificationHistoryEnabled = false),
+            notificationId = msgId,
+            archivedAtLabel = "4:20 PM",
+            nowMillis = 13_000L
+        )
+        assertEquals(base.notificationHistory.size, historyPaused.notificationHistory.size)
+
+        // Clear all archives all remaining notifications, and clearHistory empties history
+        val clearedAll = NotificationCenterReducer.clearAllNotifications(base, "4:21 PM", 14_000L)
+        assertTrue(clearedAll.notifications.isEmpty())
+        assertEquals(base.notificationHistory.size + base.notifications.size, clearedAll.notificationHistory.size)
+        val emptiedHistory = NotificationCenterReducer.clearHistory(clearedAll)
+        assertTrue(emptiedHistory.notificationHistory.isEmpty())
+    }
+
+    @Test
+    fun playStoreUpdateCenter_waveVersionsAndBatchSizesWorkCorrectly() {
+        assertEquals("132.0.0", PlayStoreVersionHelper.versionForWave("132.0.0", 0))
+        assertEquals("132.0.1", PlayStoreVersionHelper.versionForWave("132.0.0", 1))
+        assertEquals("44.2.20", PlayStoreVersionHelper.versionForWave("44.2.18", 2))
+
+        assertEquals(AutoUpdatePolicy.WIFI_ONLY, AutoUpdatePolicy.fromName(null))
+        assertEquals(AutoUpdatePolicy.ANY_NETWORK, AutoUpdatePolicy.fromName("ANY_NETWORK"))
+        assertEquals(AutoUpdatePolicy.DISABLED, AutoUpdatePolicy.fromName("DISABLED"))
+
+        val state = PlayStoreUiState()
+        assertEquals(AppCatalog.allApps.size, state.pendingUpdateIds.size)
+        assertEquals(VirtualAppId.entries.toSet(), state.pendingUpdateIds)
+        assertTrue(PlayStoreCatalog.allListings.all { it.version != it.updatedVersion })
+        assertTrue(state.pendingUpdateTotalMb > 400)
+        assertTrue(state.playStoreHasSelfUpdate)
+
+        val chrome = PlayStoreCatalog.byId(VirtualAppId.CHROME)
+        assertEquals(chrome.version, state.currentVersionOf(chrome))
+        assertEquals(chrome.updatedVersion, state.targetUpdateVersionOf(chrome))
+
+        val settings = PlayStoreCatalog.byId(VirtualAppId.SETTINGS)
+        assertEquals("15.0", state.currentVersionOf(settings))
+        assertEquals("15.1", state.targetUpdateVersionOf(settings))
+
+        val playStore = PlayStoreCatalog.byId(VirtualAppId.PLAY_STORE)
+        assertEquals("44.2.18", state.currentVersionOf(playStore))
+        assertEquals("44.2.19", state.targetUpdateVersionOf(playStore))
+        val syncedSelf = state.copy(playStoreBuildVersion = "44.2.19", playStoreHasSelfUpdate = false)
+        assertEquals("44.2.19", syncedSelf.currentVersionOf(playStore))
+        assertEquals("44.2.19", syncedSelf.targetUpdateVersionOf(playStore))
+
+        val wave2 = state.copy(updateWave = 1, updatedAppIds = setOf(VirtualAppId.CHROME))
+        assertEquals("132.0.1", wave2.currentVersionOf(chrome))
+        assertEquals("132.0.2", wave2.targetUpdateVersionOf(chrome))
+    }
+
+    @Test
+    fun themePreferenceMode_resolvesDarkLightSystemAndOledDefaults() {
+        assertTrue(ThemePreferenceMode.DARK.resolveDark(systemIsDark = false))
+        assertFalse(ThemePreferenceMode.LIGHT.resolveDark(systemIsDark = true))
+        assertTrue(ThemePreferenceMode.SYSTEM.resolveDark(systemIsDark = true))
+        assertFalse(ThemePreferenceMode.SYSTEM.resolveDark(systemIsDark = false))
+
+        assertEquals(ThemePreferenceMode.DARK, ThemePreferenceMode.fromName(null, fallbackDark = true))
+        assertEquals(ThemePreferenceMode.LIGHT, ThemePreferenceMode.fromName(null, fallbackDark = false))
+        assertEquals(ThemePreferenceMode.SYSTEM, ThemePreferenceMode.fromName("SYSTEM"))
+
+        val defaultState = SmartphoneUiState()
+        assertTrue(defaultState.isDarkDisplay)
+        assertEquals(ThemePreferenceMode.DARK, defaultState.themePreferenceMode)
+        assertFalse(defaultState.isOledDarkEnabled)
+
+        val defaultPersisted = PersistedSettings()
+        assertTrue(defaultPersisted.isDarkDisplay)
+        assertEquals(ThemePreferenceMode.DARK, defaultPersisted.themePreferenceMode)
+        assertFalse(defaultPersisted.isOledDarkEnabled)
+        assertTrue(defaultPersisted.isWifiEnabled)
+        assertTrue(defaultPersisted.isBluetoothEnabled)
+        assertEquals("ProEdu-5G", defaultPersisted.selectedWifiSsid)
+    }
+
+    @Test
+    fun connectivitySettings_wifiBluetoothSummariesAndCatalogWorkCorrectly() {
+        val base = SmartphoneUiState(
+            network = NetworkStatus(
+                isConnected = true,
+                isValidated = true,
+                transportType = NetworkTransportType.WIFI,
+                label = "Wi-Fi",
+                signalLevel = 4,
+                downlinkMbps = 320
+            )
+        )
+        assertEquals("Connected • ProEdu-5G", base.wifiStatusSummary)
+        assertEquals("On • 1 connected", base.bluetoothStatusSummary)
+
+        val wifiOff = base.copy(isWifiEnabled = false)
+        assertEquals("Off", wifiOff.wifiStatusSummary)
+
+        val btOff = base.copy(isBluetoothEnabled = false)
+        assertEquals("Off", btOff.bluetoothStatusSummary)
+
+        val btReady = base.copy(connectedBluetoothDeviceIds = emptySet())
+        assertEquals("On • Ready to pair", btReady.bluetoothStatusSummary)
+
+        val airplaneOn = base.copy(isAirplaneMode = true)
+        assertEquals("Airplane Mode active", airplaneOn.wifiStatusSummary)
+        assertEquals("Off (Airplane Mode)", airplaneOn.bluetoothStatusSummary)
+
+        assertEquals(4, com.example.simulator.settings.ConnectivityCatalog.wifiNetworks.size)
+        assertEquals(4, com.example.simulator.settings.ConnectivityCatalog.bluetoothAccessories.size)
+        assertEquals("Device Info", com.example.simulator.settings.SettingsSubScreen.ABOUT.title)
+        assertEquals("Bluetooth & Devices", com.example.simulator.settings.SettingsSubScreen.BLUETOOTH.title)
+    }
+
+    @Test
+    fun volumeControlLogic_clampsMapsPointersAndTogglesMuteCorrectly() {
+        assertEquals(0, VolumeControlLogic.clampPercent(-15))
+        assertEquals(100, VolumeControlLogic.clampPercent(145))
+        assertEquals(64, VolumeControlLogic.clampPercent(64))
+
+        assertEquals(100, VolumeControlLogic.verticalPointerToPercent(yPx = 0f, trackHeightPx = 200f))
+        assertEquals(50, VolumeControlLogic.verticalPointerToPercent(yPx = 100f, trackHeightPx = 200f))
+        assertEquals(0, VolumeControlLogic.verticalPointerToPercent(yPx = 200f, trackHeightPx = 200f))
+        assertEquals(100, VolumeControlLogic.verticalPointerToPercent(yPx = -20f, trackHeightPx = 200f))
+        assertEquals(0, VolumeControlLogic.verticalPointerToPercent(yPx = 250f, trackHeightPx = 200f))
+
+        assertEquals(0, VolumeControlLogic.stepBucket(9))
+        assertEquals(7, VolumeControlLogic.stepBucket(74))
+        assertEquals(10, VolumeControlLogic.stepBucket(100))
+
+        // Mute saves previous non-zero volume; unmute restores it
+        val (mutedVol, savedPreMute) = VolumeControlLogic.computeMuteToggleResult(currentVolume = 65, preMuteVolume = 50)
+        assertEquals(0, mutedVol)
+        assertEquals(65, savedPreMute)
+
+        val (restoredVol, restoredPreMute) = VolumeControlLogic.computeMuteToggleResult(currentVolume = 0, preMuteVolume = savedPreMute)
+        assertEquals(65, restoredVol)
+        assertEquals(65, restoredPreMute)
+
+        // Fallback when preMuteVolume was 0
+        val (fallbackVol, _) = VolumeControlLogic.computeMuteToggleResult(currentVolume = 0, preMuteVolume = 0)
+        assertEquals(70, fallbackVol)
     }
 }

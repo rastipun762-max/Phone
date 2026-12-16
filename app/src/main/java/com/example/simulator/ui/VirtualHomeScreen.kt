@@ -826,10 +826,19 @@ fun VirtualHomeScreen(
             val carouselListState = rememberLazyListState()
             val snapFlingBehavior = rememberSnapFlingBehavior(lazyListState = carouselListState)
 
+            val recentsScrimColor = when {
+                isDark && state.isOledDarkEnabled -> Color.Black.copy(alpha = 0.94f)
+                isDark -> BezelInnerObsidian.copy(alpha = 0.90f)
+                else -> MaterialTheme.colorScheme.background.copy(alpha = 0.93f)
+            }
+            val recentsPrimaryText = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
+            val recentsSecondaryText = if (isDark) Color.White.copy(alpha = 0.68f) else MaterialTheme.colorScheme.onSurfaceVariant
+            val recentsAccent = if (isDark) ProEduSky else MaterialTheme.colorScheme.primary
+
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(BezelInnerObsidian.copy(alpha = 0.90f))
+                    .background(recentsScrimColor)
                     .clickable(onClick = onResumeHome)
                     .padding(vertical = 14.dp)
                     .testTag("recents_overlay_card")
@@ -853,12 +862,12 @@ fun VirtualHomeScreen(
                             Icon(
                                 imageVector = Icons.Rounded.ViewCarousel,
                                 contentDescription = null,
-                                tint = ProEduSky,
+                                tint = recentsAccent,
                                 modifier = Modifier.size(18.dp)
                             )
                             Text(
                                 text = "Recent Apps (${state.recentApps.size})",
-                                color = Color.White,
+                                color = recentsPrimaryText,
                                 style = MaterialTheme.typography.titleSmall
                             )
                         }
@@ -869,7 +878,7 @@ fun VirtualHomeScreen(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("recents_clear_all_button")
                             ) {
-                                Text("Clear all", color = ProEduSky, fontSize = 12.sp)
+                                Text("Clear all", color = recentsAccent, fontSize = 12.sp)
                             }
                         }
                     }
@@ -895,7 +904,7 @@ fun VirtualHomeScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.ViewCarousel,
                                     contentDescription = null,
-                                    tint = ProEduSky,
+                                    tint = recentsAccent,
                                     modifier = Modifier.size(34.dp)
                                 )
                                 Text(
@@ -939,7 +948,7 @@ fun VirtualHomeScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "Swipe sideways to browse • Swipe card up to close",
-                                color = Color.White.copy(alpha = 0.65f),
+                                color = recentsSecondaryText,
                                 fontSize = 11.sp,
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()

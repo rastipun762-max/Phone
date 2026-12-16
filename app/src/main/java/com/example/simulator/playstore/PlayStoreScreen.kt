@@ -1,6 +1,7 @@
 package com.example.simulator.playstore
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,22 +31,28 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shop
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -245,6 +253,8 @@ fun PlayStoreScreen(
                     val listing = PlayStoreCatalog.byId(detailAppId)
                     PlayStoreDetailView(
                         listing = listing,
+                        activeVersion = state.currentVersionOf(listing),
+                        targetUpdateVersion = state.targetUpdateVersionOf(listing),
                         isInstalled = detailAppId in state.installedAppIds,
                         isUpdated = detailAppId in state.updatedAppIds,
                         hasUpdate = detailAppId in state.pendingUpdateIds,
@@ -271,6 +281,7 @@ fun PlayStoreScreen(
                             onRequestDelete = { listing -> pendingDeleteListing = listing },
                             onUpdateAll = viewModel::updateAllPending,
                             onCancelUpdateAll = viewModel::cancelUpdateAll,
+                            onCheckUpdates = viewModel::checkForUpdates,
                             onOpenManageTab = { viewModel.selectTab(PlayStoreTab.MANAGE) },
                             onOpenPlayWeb = {
                                 viewModel.navigateWebTo(PlayStoreUrlHelper.PLAY_WEB_HOME, "Google Play")
@@ -286,7 +297,10 @@ fun PlayStoreScreen(
                             onRequestDelete = { listing -> pendingDeleteListing = listing },
                             onUpdateAll = viewModel::updateAllPending,
                             onCancelUpdateAll = viewModel::cancelUpdateAll,
-                            onCheckUpdates = viewModel::checkForUpdates
+                            onCheckUpdates = viewModel::checkForUpdates,
+                            onUpdatePlayStore = viewModel::updatePlayStoreApp,
+                            onSelectAutoUpdatePolicy = viewModel::setAutoUpdatePolicy,
+                            onClearUpdateHistory = viewModel::clearUpdateHistory
                         )
 
                         PlayStoreTab.WEB -> PlayStoreWebPortal(
@@ -355,6 +369,7 @@ private fun PlayStoreCatalogView(
     onRequestDelete: (PlayStoreListing) -> Unit,
     onUpdateAll: () -> Unit,
     onCancelUpdateAll: () -> Unit,
+    onCheckUpdates: () -> Unit,
     onOpenManageTab: () -> Unit,
     onOpenPlayWeb: () -> Unit
 ) {
@@ -409,51 +424,81 @@ private fun PlayStoreCatalogView(
             }
         }
 
-        if (state.pendingUpdateIds.isNotEmpty() || state.isUpdatingAll) {
-            item {
-                Card(
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("play_store_updates_banner")
+        item {
+            val hasPendingOrBatch = state.pendingUpdateIds.isNotEmpty() || state.isUpdatingAll
+            Card(
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (hasPendingOrBatch) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                ),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("play_store_updates_banner")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.SystemUpdate,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
+                        if (state.isCheckingForUpdates) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(20.dp)
                             )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = if (state.isUpdatingAll) {
-                                        "Updating ${state.batchUpdateCompletedCount} of ${state.batchUpdateTotalCount} apps..."
-                                    } else {
-                                        "${state.pendingUpdateIds.size} updates available"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall
-                                )
-                                Text(
-                                    text = if (state.isUpdatingAll) {
-                                        "Installing latest Pro Edu packages"
-                                    } else {
-                                        "Update all pending apps in one tap"
-                                    },
-                                    fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                        } else {
+                            Icon(
+                                imageVector = if (hasPendingOrBatch) {
+                                    Icons.Rounded.SystemUpdate
+                                } else {
+                                    Icons.Rounded.CheckCircle
+                                },
+                                contentDescription = null,
+                                tint = if (hasPendingOrBatch) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    StatusOnlineGreen
+                                }
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    state.isCheckingForUpdates -> "Checking all apps for updates..."
+                                    state.isUpdatingAll -> "Updating ${state.batchUpdateCompletedCount} of ${state.batchUpdateTotalCount} apps..."
+                                    state.pendingUpdateIds.isNotEmpty() -> "${state.pendingUpdateIds.size} updates available (${state.pendingUpdateTotalMb} MB)"
+                                    else -> "All ${state.installedAppIds.size} apps up to date"
+                                },
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                text = when {
+                                    state.isCheckingForUpdates -> "Scanning installed Pro Edu packages"
+                                    state.isUpdatingAll -> {
+                                        val activeName = state.batchActiveAppTitle ?: "packages"
+                                        "$activeName • ${state.batchCompletedMb} / ${state.batchTotalMb} MB"
+                                    }
+                                    state.pendingUpdateIds.isNotEmpty() -> "Update all installed apps in one tap"
+                                    else -> "${state.lastCheckedLabel} • Tap Check for next release wave"
+                                },
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
 
-                            if (state.isUpdatingAll) {
+                        when {
+                            state.isUpdatingAll -> {
                                 OutlinedButton(
                                     onClick = onCancelUpdateAll,
                                     modifier = Modifier
@@ -462,9 +507,11 @@ private fun PlayStoreCatalogView(
                                 ) {
                                     Text("Cancel", fontSize = 12.sp)
                                 }
-                            } else {
+                            }
+                            state.pendingUpdateIds.isNotEmpty() -> {
                                 Button(
                                     onClick = onUpdateAll,
+                                    enabled = state.installTasks.isEmpty() && !state.isCheckingForUpdates,
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
                                         .testTag("play_store_update_all_button")
@@ -472,23 +519,43 @@ private fun PlayStoreCatalogView(
                                     Text("Update All (${state.pendingUpdateIds.size})", fontSize = 12.sp)
                                 }
                             }
-                        }
-
-                        val batchProgress = state.batchUpdateProgress
-                        if (batchProgress != null) {
-                            AnimatedDownloadShimmerBar(
-                                progress = batchProgress,
-                                height = 6.dp
-                            )
-                        } else {
-                            OutlinedButton(
-                                onClick = onOpenManageTab,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 40.dp)
-                            ) {
-                                Text("View Pending List (${state.pendingUpdateIds.size})", fontSize = 12.sp)
+                            else -> {
+                                OutlinedButton(
+                                    onClick = onCheckUpdates,
+                                    enabled = !state.isCheckingForUpdates,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("play_store_check_updates_button")
+                                ) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.size(4.dp))
+                                    Text("Check", fontSize = 12.sp)
+                                }
                             }
+                        }
+                    }
+
+                    val batchProgress = state.batchUpdateProgress
+                    if (state.isCheckingForUpdates) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(CircleShape)
+                        )
+                    } else if (batchProgress != null) {
+                        AnimatedDownloadShimmerBar(
+                            progress = batchProgress,
+                            height = 6.dp
+                        )
+                    } else if (state.pendingUpdateIds.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = onOpenManageTab,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 40.dp)
+                        ) {
+                            Text("Manage & View All Updates (${state.pendingUpdateIds.size})", fontSize = 12.sp)
                         }
                     }
                 }
@@ -645,6 +712,8 @@ private fun PlayStoreCatalogView(
 
                 PlayStoreListingCard(
                     listing = listing,
+                    activeVersion = state.currentVersionOf(listing),
+                    targetUpdateVersion = state.targetUpdateVersionOf(listing),
                     isInstalled = isInstalled,
                     isUpdated = isUpdated,
                     hasUpdate = hasUpdate,
@@ -684,6 +753,8 @@ private fun PlayStoreCatalogView(
 @Composable
 private fun PlayStoreListingCard(
     listing: PlayStoreListing,
+    activeVersion: String,
+    targetUpdateVersion: String,
     isInstalled: Boolean,
     isUpdated: Boolean,
     hasUpdate: Boolean,
@@ -696,7 +767,6 @@ private fun PlayStoreListingCard(
     onDeleteClick: () -> Unit
 ) {
     val descriptor = listing.descriptor
-    val activeVersion = if (isUpdated) listing.updatedVersion else listing.version
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -758,7 +828,7 @@ private fun PlayStoreListingCard(
                             isInstalled = isInstalled,
                             isUpdated = isUpdated,
                             hasUpdate = hasUpdate,
-                            updatedVersion = listing.updatedVersion,
+                            updatedVersion = targetUpdateVersion,
                             task = installTask,
                             justCompleted = justCompleted
                         )
@@ -841,6 +911,8 @@ private fun PlayStoreListingCard(
 @Composable
 private fun PlayStoreDetailView(
     listing: PlayStoreListing,
+    activeVersion: String,
+    targetUpdateVersion: String,
     isInstalled: Boolean,
     isUpdated: Boolean,
     hasUpdate: Boolean,
@@ -855,7 +927,6 @@ private fun PlayStoreDetailView(
     onOpenOfficialWeb: (String) -> Unit
 ) {
     val descriptor = listing.descriptor
-    val activeVersion = if (isUpdated) listing.updatedVersion else listing.version
 
     Column(
         modifier = Modifier
@@ -915,7 +986,7 @@ private fun PlayStoreDetailView(
                         isInstalled = isInstalled,
                         isUpdated = isUpdated,
                         hasUpdate = hasUpdate,
-                        updatedVersion = listing.updatedVersion,
+                        updatedVersion = targetUpdateVersion,
                         task = installTask,
                         justCompleted = justCompleted
                     )
@@ -1028,7 +1099,7 @@ private fun PlayStoreDetailView(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text("What's new (v${listing.updatedVersion})", style = MaterialTheme.typography.titleSmall)
+                Text("What's new (v$targetUpdateVersion)", style = MaterialTheme.typography.titleSmall)
                 Text(
                     text = listing.whatsNew,
                     style = MaterialTheme.typography.bodySmall,
@@ -1063,9 +1134,20 @@ private fun PlayStoreManageView(
     onRequestDelete: (PlayStoreListing) -> Unit,
     onUpdateAll: () -> Unit,
     onCancelUpdateAll: () -> Unit,
-    onCheckUpdates: () -> Unit
+    onCheckUpdates: () -> Unit,
+    onUpdatePlayStore: () -> Unit = {},
+    onSelectAutoUpdatePolicy: (AutoUpdatePolicy) -> Unit = {},
+    onClearUpdateHistory: () -> Unit = {}
 ) {
     val installedListings = PlayStoreCatalog.allListings.filter { it.appId in state.installedAppIds }
+    val pendingListings = installedListings.filter {
+        it.appId in state.pendingUpdateIds || state.installTasks.containsKey(it.appId)
+    }
+    val upToDateListings = installedListings.filter {
+        it.appId !in state.pendingUpdateIds && !state.installTasks.containsKey(it.appId)
+    }
+    var expandedNotesIds by remember { mutableStateOf(emptySet<VirtualAppId>()) }
+    var showHistoryExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -1073,11 +1155,22 @@ private fun PlayStoreManageView(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        // Update Center Hero Card
         item {
             Card(
                 shape = RoundedCornerShape(20.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                modifier = Modifier.fillMaxWidth()
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (state.pendingUpdateIds.isNotEmpty() || state.isUpdatingAll) {
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    }
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("play_manage_summary_card")
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -1085,50 +1178,79 @@ private fun PlayStoreManageView(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = if (state.pendingUpdateIds.isEmpty() && !state.isUpdatingAll) {
-                                Icons.Rounded.CheckCircle
-                            } else {
-                                Icons.Rounded.SystemUpdate
-                            },
-                            contentDescription = null,
-                            tint = if (state.pendingUpdateIds.isEmpty() && !state.isUpdatingAll) {
-                                StatusOnlineGreen
-                            } else {
-                                MaterialTheme.colorScheme.primary
-                            }
-                        )
-                        Text(
-                            text = when {
-                                state.isUpdatingAll -> "Updating ${state.batchUpdateCompletedCount} of ${state.batchUpdateTotalCount} apps..."
-                                state.pendingUpdateIds.isEmpty() -> "All Pro Edu apps are up to date"
-                                else -> "${state.pendingUpdateIds.size} update(s) available"
-                            },
-                            style = MaterialTheme.typography.titleSmall
-                        )
+                        if (state.isCheckingForUpdates) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (state.pendingUpdateIds.isEmpty() && !state.isUpdatingAll) {
+                                    Icons.Rounded.CheckCircle
+                                } else {
+                                    Icons.Rounded.SystemUpdate
+                                },
+                                contentDescription = null,
+                                tint = if (state.pendingUpdateIds.isEmpty() && !state.isUpdatingAll) {
+                                    StatusOnlineGreen
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = when {
+                                    state.isCheckingForUpdates -> "Checking for app updates..."
+                                    state.isUpdatingAll -> "Updating ${state.batchUpdateCompletedCount} of ${state.batchUpdateTotalCount} apps..."
+                                    state.pendingUpdateIds.isEmpty() -> "All apps are up to date"
+                                    else -> "${state.pendingUpdateIds.size} updates available (${state.pendingUpdateTotalMb} MB)"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = when {
+                                    state.isUpdatingAll -> {
+                                        val activeName = state.batchActiveAppTitle ?: "packages"
+                                        "Active: $activeName • ${state.batchCompletedMb}/${state.batchTotalMb} MB"
+                                    }
+                                    state.isCheckingForUpdates -> "Scanning installed Pro Edu apps & Play services"
+                                    else -> "${installedListings.size} installed • ${state.totalInstalledStorageMb} MB • ${state.lastCheckedLabel}"
+                                },
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    Text(
-                        text = "${installedListings.size} installed apps  •  ${state.totalInstalledStorageMb} MB virtual package footprint",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+
                     val batchProgress = state.batchUpdateProgress
-                    if (batchProgress != null) {
+                    if (state.isCheckingForUpdates) {
+                        LinearProgressIndicator(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(CircleShape)
+                        )
+                    } else if (batchProgress != null) {
                         AnimatedDownloadShimmerBar(
                             progress = batchProgress,
                             height = 6.dp
                         )
                     }
+
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         OutlinedButton(
                             onClick = onCheckUpdates,
-                            enabled = !state.isUpdatingAll,
+                            enabled = !state.isUpdatingAll && !state.isCheckingForUpdates,
                             modifier = Modifier
                                 .weight(1f)
                                 .defaultMinSize(minHeight = 48.dp)
@@ -1136,7 +1258,11 @@ private fun PlayStoreManageView(
                         ) {
                             Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.size(6.dp))
-                            Text("Check")
+                            Text(
+                                text = if (state.pendingUpdateIds.isEmpty()) "Check New" else "Check",
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
                         }
                         if (state.isUpdatingAll) {
                             OutlinedButton(
@@ -1146,12 +1272,14 @@ private fun PlayStoreManageView(
                                     .defaultMinSize(minHeight = 48.dp)
                                     .testTag("play_manage_cancel_update_all")
                             ) {
-                                Text("Cancel")
+                                Text("Cancel All", fontSize = 12.sp)
                             }
                         } else {
                             Button(
                                 onClick = onUpdateAll,
-                                enabled = state.pendingUpdateIds.isNotEmpty() && state.installTasks.isEmpty(),
+                                enabled = state.pendingUpdateIds.isNotEmpty() &&
+                                    state.installTasks.isEmpty() &&
+                                    !state.isCheckingForUpdates,
                                 modifier = Modifier
                                     .weight(1f)
                                     .defaultMinSize(minHeight = 48.dp)
@@ -1160,11 +1288,13 @@ private fun PlayStoreManageView(
                                 Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.size(6.dp))
                                 Text(
-                                    if (state.pendingUpdateIds.isNotEmpty()) {
+                                    text = if (state.pendingUpdateIds.isNotEmpty()) {
                                         "Update All (${state.pendingUpdateIds.size})"
                                     } else {
                                         "Update All"
-                                    }
+                                    },
+                                    fontSize = 12.sp,
+                                    maxLines = 1
                                 )
                             }
                         }
@@ -1173,122 +1303,458 @@ private fun PlayStoreManageView(
             }
         }
 
-        items(installedListings, key = { "manage_${it.appId.name}" }) { listing ->
-            val hasUpdate = listing.appId in state.pendingUpdateIds
-            val justCompleted = listing.appId in state.recentlyCompletedIds
-            val installTask = state.installTasks[listing.appId]
-
+        // Google Play Store Self-Update & Play Protect Card
+        item {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = if (installTask != null) {
-                    BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
-                } else {
-                    null
-                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { onOpenDetails(listing.appId) }
+                    .testTag("play_store_self_update_card")
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(AppIconEmerald.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        AnimatedAppIconWithProgressRing(
-                            icon = listing.descriptor.icon,
-                            accentColor = listing.descriptor.accentColor,
-                            task = installTask,
-                            justCompleted = justCompleted,
-                            size = 42.dp,
-                            iconRadius = 12.dp
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = null,
+                            tint = AppIconEmerald,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(listing.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Play Store v${state.playStoreBuildVersion}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            text = when {
+                                state.isUpdatingPlayStore -> "Installing Play Store update..."
+                                state.playStoreHasSelfUpdate -> "Store update available (28 MB) • Play Protect OK"
+                                else -> "Play Store & Play Protect up to date"
+                            },
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (state.isUpdatingPlayStore) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    } else if (state.playStoreHasSelfUpdate) {
+                        FilledTonalButton(
+                            onClick = onUpdatePlayStore,
+                            enabled = !state.isUpdatingAll,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .testTag("play_store_self_update_button")
+                        ) {
+                            Text("Update", fontSize = 11.sp)
+                        }
+                    } else {
+                        Surface(
+                            color = StatusOnlineGreen.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text(
+                                text = "Latest",
+                                color = StatusOnlineGreen,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Auto-Update Network Preference Chips
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Auto-update apps",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AutoUpdatePolicy.entries, key = { it.name }) { policy ->
+                        FilterChip(
+                            selected = state.autoUpdatePolicy == policy,
+                            onClick = { onSelectAutoUpdatePolicy(policy) },
+                            label = { Text(policy.label, fontSize = 11.sp) },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 40.dp)
+                                .testTag("play_auto_update_${policy.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
+        // Pending Updates Section
+        if (pendingListings.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Updates Pending (${pendingListings.size})",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "${state.pendingUpdateTotalMb} MB total",
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            items(pendingListings, key = { "manage_pending_${it.appId.name}" }) { listing ->
+                val isNotesExpanded = listing.appId in expandedNotesIds
+                PlayStoreManageAppCard(
+                    listing = listing,
+                    activeVersion = state.currentVersionOf(listing),
+                    targetUpdateVersion = state.targetUpdateVersionOf(listing),
+                    isUpdated = listing.appId in state.updatedAppIds,
+                    hasUpdate = listing.appId in state.pendingUpdateIds,
+                    justCompleted = listing.appId in state.recentlyCompletedIds,
+                    installTask = state.installTasks[listing.appId],
+                    isBatchUpdating = state.isUpdatingAll,
+                    isNotesExpanded = isNotesExpanded,
+                    onToggleNotes = {
+                        expandedNotesIds = if (isNotesExpanded) {
+                            expandedNotesIds - listing.appId
+                        } else {
+                            expandedNotesIds + listing.appId
+                        }
+                    },
+                    onOpenDetails = { onOpenDetails(listing.appId) },
+                    onOpenApp = { onOpenApp(listing.appId) },
+                    onUpdateApp = { onUpdateApp(listing.appId) },
+                    onCancelInstall = { onCancelInstall(listing.appId) },
+                    onRequestDelete = { onRequestDelete(listing) }
+                )
+            }
+        }
+
+        // Recently Updated History Section
+        if (state.updateHistory.isNotEmpty()) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("play_update_history_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showHistoryExpanded = !showHistoryExpanded },
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.History,
+                                    contentDescription = null,
+                                    tint = StatusOnlineGreen,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text(
-                                    text = "${listing.sizeMb} MB",
+                                    text = "Recently Updated (${state.updateHistory.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(
+                                    onClick = onClearUpdateHistory,
+                                    modifier = Modifier.defaultMinSize(minHeight = 36.dp)
+                                ) {
+                                    Text("Clear", fontSize = 11.sp)
+                                }
+                                Icon(
+                                    imageVector = if (showHistoryExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                    contentDescription = if (showHistoryExpanded) "Collapse history" else "Expand history"
+                                )
+                            }
+                        }
+
+                        val visibleHistory = if (showHistoryExpanded) state.updateHistory else state.updateHistory.take(3)
+                        visibleHistory.forEach { rec ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = rec.appTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "v${rec.fromVersion} → v${rec.toVersion} • ${rec.sizeMb} MB",
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 10.sp,
+                                        color = StatusOnlineGreen
+                                    )
+                                }
+                                Text(
+                                    text = rec.updatedAtLabel,
                                     fontFamily = JetBrainsMonoFontFamily,
                                     fontSize = 10.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                InstallStatusBadge(
-                                    isInstalled = true,
-                                    isUpdated = listing.appId in state.updatedAppIds,
-                                    hasUpdate = hasUpdate,
-                                    updatedVersion = listing.updatedVersion,
-                                    task = installTask,
-                                    justCompleted = justCompleted
-                                )
-                            }
-                        }
-                        if (listing.isRemovable && installTask == null) {
-                            IconButton(
-                                onClick = { onRequestDelete(listing) },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("play_manage_delete_${listing.appId.name.lowercase()}")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Delete ${listing.title}",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
-                        }
-
-                        if (installTask != null) {
-                            if (!state.isUpdatingAll) {
-                                OutlinedButton(
-                                    onClick = { onCancelInstall(listing.appId) },
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                ) {
-                                    Text("Cancel", fontSize = 11.sp)
-                                }
-                            } else {
-                                FilledTonalButton(
-                                    onClick = {},
-                                    enabled = false,
-                                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                                ) {
-                                    Text(
-                                        if (installTask.phase == AppInstallPhase.DOWNLOADING) {
-                                            "${installTask.percent}%"
-                                        } else {
-                                            installTask.phase.shortLabel
-                                        },
-                                        fontSize = 11.sp
-                                    )
-                                }
-                            }
-                        } else if (hasUpdate) {
-                            Button(
-                                onClick = { onUpdateApp(listing.appId) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Update", fontSize = 12.sp)
-                            }
-                        } else {
-                            FilledTonalButton(
-                                onClick = { onOpenApp(listing.appId) },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Open", fontSize = 12.sp)
                             }
                         }
                     }
+                }
+            }
+        }
 
-                    AnimatedInstallStatusSection(
-                        appId = listing.appId,
-                        task = installTask
+        // Up-to-date Installed Apps Section
+        if (upToDateListings.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Up to Date (${upToDateListings.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+
+            items(upToDateListings, key = { "manage_${it.appId.name}" }) { listing ->
+                PlayStoreManageAppCard(
+                    listing = listing,
+                    activeVersion = state.currentVersionOf(listing),
+                    targetUpdateVersion = state.targetUpdateVersionOf(listing),
+                    isUpdated = listing.appId in state.updatedAppIds,
+                    hasUpdate = false,
+                    justCompleted = listing.appId in state.recentlyCompletedIds,
+                    installTask = state.installTasks[listing.appId],
+                    isBatchUpdating = state.isUpdatingAll,
+                    isNotesExpanded = false,
+                    onToggleNotes = {},
+                    onOpenDetails = { onOpenDetails(listing.appId) },
+                    onOpenApp = { onOpenApp(listing.appId) },
+                    onUpdateApp = { onUpdateApp(listing.appId) },
+                    onCancelInstall = { onCancelInstall(listing.appId) },
+                    onRequestDelete = { onRequestDelete(listing) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayStoreManageAppCard(
+    listing: PlayStoreListing,
+    activeVersion: String,
+    targetUpdateVersion: String,
+    isUpdated: Boolean,
+    hasUpdate: Boolean,
+    justCompleted: Boolean,
+    installTask: AppInstallProgress?,
+    isBatchUpdating: Boolean,
+    isNotesExpanded: Boolean,
+    onToggleNotes: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onOpenApp: () -> Unit,
+    onUpdateApp: () -> Unit,
+    onCancelInstall: () -> Unit,
+    onRequestDelete: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = if (installTask != null) {
+            BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+        } else {
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onOpenDetails)
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AnimatedAppIconWithProgressRing(
+                    icon = listing.descriptor.icon,
+                    accentColor = listing.descriptor.accentColor,
+                    task = installTask,
+                    justCompleted = justCompleted,
+                    size = 42.dp,
+                    iconRadius = 12.dp
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = listing.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (hasUpdate) {
+                                "v$activeVersion → v$targetUpdateVersion • ${listing.sizeMb} MB"
+                            } else {
+                                "v$activeVersion • ${listing.sizeMb} MB"
+                            },
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontSize = 10.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    InstallStatusBadge(
+                        isInstalled = true,
+                        isUpdated = isUpdated,
+                        hasUpdate = hasUpdate,
+                        updatedVersion = targetUpdateVersion,
+                        task = installTask,
+                        justCompleted = justCompleted
+                    )
+                }
+
+                if (listing.isRemovable && installTask == null && !hasUpdate) {
+                    IconButton(
+                        onClick = onRequestDelete,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("play_manage_delete_${listing.appId.name.lowercase()}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Delete ${listing.title}",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                if (installTask != null) {
+                    if (!isBatchUpdating) {
+                        OutlinedButton(
+                            onClick = onCancelInstall,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text("Cancel", fontSize = 11.sp)
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = {},
+                            enabled = false,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text(
+                                if (installTask.phase == AppInstallPhase.DOWNLOADING) {
+                                    "${installTask.percent}%"
+                                } else {
+                                    installTask.phase.shortLabel
+                                },
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                } else if (hasUpdate) {
+                    Button(
+                        onClick = onUpdateApp,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .testTag("play_manage_update_${listing.appId.name.lowercase()}")
+                    ) {
+                        Text("Update", fontSize = 12.sp)
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onOpenApp,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
+                        Text("Open", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            if (hasUpdate && installTask == null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onToggleNotes)
+                        .padding(vertical = 2.dp)
+                        .testTag("play_whats_new_${listing.appId.name.lowercase()}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = if (isNotesExpanded) "Hide What's New" else "What's new in v$targetUpdateVersion",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Icon(
+                        imageVector = if (isNotesExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                AnimatedVisibility(visible = isNotesExpanded) {
+                    Text(
+                        text = listing.whatsNew,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
                     )
                 }
             }
+
+            AnimatedInstallStatusSection(
+                appId = listing.appId,
+                task = installTask
+            )
         }
     }
 }

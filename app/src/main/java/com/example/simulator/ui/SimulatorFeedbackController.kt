@@ -134,36 +134,40 @@ class SimulatorFeedbackController(context: Context) {
     private fun performSubtleHaptic(cue: FeedbackCue, hostView: View?) {
         val vib = vibrator
         val hasHardwareVibrator = runCatching { vib?.hasVibrator() == true }.getOrDefault(false)
+        var performedHardwareVibration = false
 
         if (hasHardwareVibrator && vib != null) {
-            runCatching {
+            performedHardwareVibration = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     val effectId = when (cue) {
                         FeedbackCue.UI_TAP, FeedbackCue.GESTURE_TICK -> VibrationEffect.EFFECT_TICK
                         FeedbackCue.NAV_TAP, FeedbackCue.GESTURE_COMMIT -> VibrationEffect.EFFECT_CLICK
                         FeedbackCue.HARDWARE_TAP -> VibrationEffect.EFFECT_HEAVY_CLICK
                     }
-                    vib.vibrate(VibrationEffect.createPredefined(effectId))
-                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    val (durationMs, amplitude) = when (cue) {
-                        FeedbackCue.UI_TAP -> 9L to 42
-                        FeedbackCue.GESTURE_TICK -> 10L to 52
-                        FeedbackCue.NAV_TAP -> 14L to 72
-                        FeedbackCue.GESTURE_COMMIT -> 18L to 88
-                        FeedbackCue.HARDWARE_TAP -> 16L to 96
+                    val supportsPredefined = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        vib.areAllEffectsSupported(effectId) == Vibrator.VIBRATION_EFFECT_SUPPORT_YES
+                    } else {
+                        true
                     }
+                    if (supportsPredefined) {
+                        vib.vibrate(VibrationEffect.createPredefined(effectId))
+                    } else {
+                        val (durationMs, amplitude) = oneShotSpecFor(cue)
+                        vib.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val (durationMs, amplitude) = oneShotSpecFor(cue)
                     vib.vibrate(VibrationEffect.createOneShot(durationMs, amplitude))
                 } else {
-                    val durationMs = when (cue) {
-                        FeedbackCue.UI_TAP, FeedbackCue.GESTURE_TICK -> 9L
-                        FeedbackCue.NAV_TAP -> 14L
-                        FeedbackCue.GESTURE_COMMIT, FeedbackCue.HARDWARE_TAP -> 16L
-                    }
+                    val (durationMs, _) = oneShotSpecFor(cue)
                     @Suppress("DEPRECATION")
                     vib.vibrate(durationMs)
                 }
-            }
-        } else if (hostView != null) {
+                true
+            }.getOrDefault(false)
+        }
+
+        if (hostView != null && (!performedHardwareVibration || cue == FeedbackCue.HARDWARE_TAP)) {
             runCatching {
                 val constant = when (cue) {
                     FeedbackCue.UI_TAP -> HapticFeedbackConstants.KEYBOARD_TAP
@@ -174,12 +178,20 @@ class SimulatorFeedbackController(context: Context) {
                     } else {
                         HapticFeedbackConstants.VIRTUAL_KEY
                     }
-                    FeedbackCue.HARDWARE_TAP -> HapticFeedbackConstants.CONTEXT_CLICK
+                    FeedbackCue.HARDWARE_TAP -> HapticFeedbackConstants.LONG_PRESS
                 }
                 @Suppress("DEPRECATION")
                 hostView.performHapticFeedback(constant, HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING)
             }
         }
+    }
+
+    private fun oneShotSpecFor(cue: FeedbackCue): Pair<Long, Int> = when (cue) {
+        FeedbackCue.UI_TAP -> 9L to 48
+        FeedbackCue.GESTURE_TICK -> 11L to 64
+        FeedbackCue.NAV_TAP -> 14L to 88
+        FeedbackCue.GESTURE_COMMIT -> 18L to 112
+        FeedbackCue.HARDWARE_TAP -> 22L to 150
     }
 
     private fun playSubtleClickSound(cue: FeedbackCue) {

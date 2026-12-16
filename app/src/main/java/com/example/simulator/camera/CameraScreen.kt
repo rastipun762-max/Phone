@@ -990,6 +990,9 @@ private fun CameraXLivePreview(
     val previewView = remember {
         PreviewView(context).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
+            if (com.example.simulator.browser.WebViewRecoveryPolicy.isEmulatorEnvironment()) {
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            }
         }
     }
     var boundCamera by remember { mutableStateOf<Camera?>(null) }

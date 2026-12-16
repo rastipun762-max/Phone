@@ -170,4 +170,83 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("lock_screen_overlay").assertIsDisplayed()
     }
+
+    @Test
+    fun `hardware volume buttons open interactive volume slider panel`() {
+        composeTestRule.setContent {
+            var state by remember { mutableStateOf(SmartphoneUiState(mediaVolume = 70, preMuteMediaVolume = 70)) }
+            ProEduTheme(darkTheme = state.isDarkDisplay) {
+                SmartphoneShellScreen(
+                    state = state,
+                    onToggleFrameMode = {},
+                    onToggleOrientation = {},
+                    onToggleDisplayTheme = {},
+                    onToggleTimeFormat = {},
+                    onToggleDoNotDisturb = { state = state.copy(isDoNotDisturb = !state.isDoNotDisturb) },
+                    onToggleNavigationMode = {},
+                    onUpdateBrightness = {},
+                    onPullDownShade = {},
+                    onSetShadeExpanded = {},
+                    onDismissNotification = {},
+                    onClearAllNotifications = {},
+                    onPressPower = {},
+                    onWakeScreen = {},
+                    onVolumeUp = {
+                        val next = (state.mediaVolume + 10).coerceIn(0, 100)
+                        state = state.copy(mediaVolume = next, preMuteMediaVolume = next, showVolumeHud = true)
+                    },
+                    onVolumeDown = {
+                        val next = (state.mediaVolume - 10).coerceIn(0, 100)
+                        state = state.copy(mediaVolume = next, showVolumeHud = true)
+                    },
+                    onVirtualBack = {},
+                    onVirtualHome = {},
+                    onVirtualRecents = {},
+                    onOpenAppDrawer = {},
+                    onCloseAppDrawer = {},
+                    onDrawerSearchChange = {},
+                    onSelectAppCategory = {},
+                    onLaunchApp = {},
+                    onCloseActiveApp = {},
+                    onRemoveRecentApp = {},
+                    onOpenModal = {},
+                    onCloseModal = {},
+                    onSetMediaVolume = { vol -> state = state.copy(mediaVolume = vol, showVolumeHud = true) },
+                    onToggleMuteMedia = {
+                        val (next, saved) = com.example.simulator.ui.VolumeControlLogic.computeMuteToggleResult(
+                            state.mediaVolume,
+                            state.preMuteMediaVolume
+                        )
+                        state = state.copy(mediaVolume = next, preMuteMediaVolume = saved, showVolumeHud = true)
+                    },
+                    onToggleVolumePanelExpanded = {
+                        state = state.copy(showVolumeHud = true, isVolumePanelExpanded = !state.isVolumePanelExpanded)
+                    },
+                    onDismissVolumeHud = {
+                        state = state.copy(showVolumeHud = false, isVolumePanelExpanded = false)
+                    }
+                )
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hardware_volume_up").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("volume_hud").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("volume_vertical_slider").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("volume_mute_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("volume_panel_expand_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("volume_panel_expanded").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("volume_slider_media").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("volume_slider_ring").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("volume_slider_notifications").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("volume_panel_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("volume_hud").assertDoesNotExist()
+    }
 }

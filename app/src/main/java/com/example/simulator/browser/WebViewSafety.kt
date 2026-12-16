@@ -29,14 +29,22 @@ object WebViewRecoveryPolicy {
         return fp.startsWith("generic") ||
             fp.contains("unknown") ||
             fp.contains("emulator") ||
+            fp.contains("vsoc") ||
+            fp.contains("cuttlefish") ||
             mdl.contains("google_sdk") ||
             mdl.contains("emulator") ||
+            mdl.contains("cuttlefish") ||
             mdl.contains("android sdk built for") ||
             mfg.contains("genymotion") ||
             hw.contains("goldfish") ||
             hw.contains("ranchu") ||
             hw.contains("cutf86") ||
+            hw.contains("cuttlefish") ||
+            hw.contains("vsoc") ||
             prod.contains("sdk_gphone") ||
+            prod.contains("cf_x86") ||
+            prod.contains("cf_arm") ||
+            prod.contains("cuttlefish") ||
             prod.contains("emulator") ||
             prod.contains("simulator") ||
             prod.contains("vbox86p")

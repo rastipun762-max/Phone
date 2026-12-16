@@ -1,10 +1,13 @@
 package com.example.simulator.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +18,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -35,7 +41,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -55,6 +60,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -90,6 +96,8 @@ import com.example.simulator.apps.VirtualCalendarEvent
 import com.example.simulator.model.AppCategory
 import com.example.simulator.model.DeviceOrientation
 import com.example.simulator.model.HomeScreenLayoutState
+import com.example.simulator.model.NotificationCategory
+import com.example.simulator.model.NotificationShadeTab
 import com.example.simulator.model.SmartphoneUiState
 import com.example.simulator.model.VirtualAppId
 import com.example.simulator.model.VirtualModal
@@ -165,6 +173,26 @@ fun SmartphoneShellScreen(
     onToggleFlashlight: () -> Unit = {},
     onToggleAirplaneMode: () -> Unit = {},
     onOpenSettingsFromShade: () -> Unit = onOpenBatterySettings,
+    onSelectShadeTab: (NotificationShadeTab) -> Unit = {},
+    onSelectNotificationFilter: (NotificationCategory?) -> Unit = {},
+    onMarkNotificationRead: (String) -> Unit = {},
+    onMarkAllNotificationsRead: () -> Unit = {},
+    onReplyToNotification: (String, String) -> Unit = { _, _ -> },
+    onOpenNotificationTarget: (String) -> Unit = {},
+    onSnoozeNotification: (String) -> Unit = {},
+    onToggleNotificationHistory: () -> Unit = {},
+    onRestoreNotificationFromHistory: (String) -> Unit = {},
+    onDeleteHistoryEntry: (String) -> Unit = {},
+    onClearNotificationHistory: () -> Unit = {},
+    onSendDemoNotification: () -> Unit = {},
+    onSetMediaVolume: (Int) -> Unit = {},
+    onSetRingVolume: (Int) -> Unit = {},
+    onSetNotificationVolume: (Int) -> Unit = {},
+    onToggleMuteMedia: () -> Unit = {},
+    onToggleVolumePanelExpanded: () -> Unit = {},
+    onSetVolumeHudInteracting: (Boolean) -> Unit = {},
+    onDismissVolumeHud: () -> Unit = {},
+    onOpenSoundSettings: () -> Unit = {},
     calendarEvents: List<VirtualCalendarEvent> = emptyList(),
     modifier: Modifier = Modifier
 ) {
@@ -293,9 +321,29 @@ fun SmartphoneShellScreen(
                         onToggleFlashlight = onToggleFlashlight,
                         onToggleAirplaneMode = onToggleAirplaneMode,
                         onOpenSettingsFromShade = onOpenSettingsFromShade,
+                        onSelectShadeTab = onSelectShadeTab,
+                        onSelectNotificationFilter = onSelectNotificationFilter,
+                        onMarkNotificationRead = onMarkNotificationRead,
+                        onMarkAllNotificationsRead = onMarkAllNotificationsRead,
+                        onReplyToNotification = onReplyToNotification,
+                        onOpenNotificationTarget = onOpenNotificationTarget,
+                        onSnoozeNotification = onSnoozeNotification,
+                        onToggleNotificationHistory = onToggleNotificationHistory,
+                        onRestoreNotificationFromHistory = onRestoreNotificationFromHistory,
+                        onDeleteHistoryEntry = onDeleteHistoryEntry,
+                        onClearNotificationHistory = onClearNotificationHistory,
+                        onSendDemoNotification = onSendDemoNotification,
                         onPressPower = onPressPower,
                         onVolumeUp = onVolumeUp,
                         onVolumeDown = onVolumeDown,
+                        onSetMediaVolume = onSetMediaVolume,
+                        onSetRingVolume = onSetRingVolume,
+                        onSetNotificationVolume = onSetNotificationVolume,
+                        onToggleMuteMedia = onToggleMuteMedia,
+                        onToggleVolumePanelExpanded = onToggleVolumePanelExpanded,
+                        onSetVolumeHudInteracting = onSetVolumeHudInteracting,
+                        onDismissVolumeHud = onDismissVolumeHud,
+                        onOpenSoundSettings = onOpenSoundSettings,
                         calendarEvents = calendarEvents,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -405,9 +453,29 @@ fun SmartphoneShellScreen(
                                     onToggleFlashlight = onToggleFlashlight,
                                     onToggleAirplaneMode = onToggleAirplaneMode,
                                     onOpenSettingsFromShade = onOpenSettingsFromShade,
+                                    onSelectShadeTab = onSelectShadeTab,
+                                    onSelectNotificationFilter = onSelectNotificationFilter,
+                                    onMarkNotificationRead = onMarkNotificationRead,
+                                    onMarkAllNotificationsRead = onMarkAllNotificationsRead,
+                                    onReplyToNotification = onReplyToNotification,
+                                    onOpenNotificationTarget = onOpenNotificationTarget,
+                                    onSnoozeNotification = onSnoozeNotification,
+                                    onToggleNotificationHistory = onToggleNotificationHistory,
+                                    onRestoreNotificationFromHistory = onRestoreNotificationFromHistory,
+                                    onDeleteHistoryEntry = onDeleteHistoryEntry,
+                                    onClearNotificationHistory = onClearNotificationHistory,
+                                    onSendDemoNotification = onSendDemoNotification,
                                     onPressPower = onPressPower,
                                     onVolumeUp = onVolumeUp,
                                     onVolumeDown = onVolumeDown,
+                                    onSetMediaVolume = onSetMediaVolume,
+                                    onSetRingVolume = onSetRingVolume,
+                                    onSetNotificationVolume = onSetNotificationVolume,
+                                    onToggleMuteMedia = onToggleMuteMedia,
+                                    onToggleVolumePanelExpanded = onToggleVolumePanelExpanded,
+                                    onSetVolumeHudInteracting = onSetVolumeHudInteracting,
+                                    onDismissVolumeHud = onDismissVolumeHud,
+                                    onOpenSoundSettings = onOpenSoundSettings,
                                     calendarEvents = calendarEvents,
                                     modifier = Modifier.fillMaxSize()
                                 )
@@ -460,6 +528,8 @@ fun SmartphoneShellScreen(
                                 visualHeight = 36.dp,
                                 label = stringResource(R.string.volume_up_desc),
                                 accentColor = BezelOuterHighlight,
+                                pressedAccentColor = ProEduSky,
+                                enableHoldRepeat = true,
                                 onClick = onVolumeUp,
                                 testTagName = "hardware_volume_up"
                             )
@@ -467,6 +537,8 @@ fun SmartphoneShellScreen(
                                 visualHeight = 36.dp,
                                 label = stringResource(R.string.volume_down_desc),
                                 accentColor = BezelOuterHighlight,
+                                pressedAccentColor = ProEduSky,
+                                enableHoldRepeat = true,
                                 onClick = onVolumeDown,
                                 testTagName = "hardware_volume_down"
                             )
@@ -475,6 +547,8 @@ fun SmartphoneShellScreen(
                                 visualHeight = 46.dp,
                                 label = stringResource(R.string.power_button_desc),
                                 accentColor = ProEduSky.copy(alpha = 0.75f),
+                                pressedAccentColor = ProEduSky,
+                                enableHoldRepeat = false,
                                 onClick = onPressPower,
                                 testTagName = "hardware_power_button"
                             )
@@ -681,22 +755,59 @@ private fun VirtualScreenContent(
     onToggleFlashlight: () -> Unit = {},
     onToggleAirplaneMode: () -> Unit = {},
     onOpenSettingsFromShade: () -> Unit = onOpenBatterySettings,
+    onSelectShadeTab: (NotificationShadeTab) -> Unit = {},
+    onSelectNotificationFilter: (NotificationCategory?) -> Unit = {},
+    onMarkNotificationRead: (String) -> Unit = {},
+    onMarkAllNotificationsRead: () -> Unit = {},
+    onReplyToNotification: (String, String) -> Unit = { _, _ -> },
+    onOpenNotificationTarget: (String) -> Unit = {},
+    onSnoozeNotification: (String) -> Unit = {},
+    onToggleNotificationHistory: () -> Unit = {},
+    onRestoreNotificationFromHistory: (String) -> Unit = {},
+    onDeleteHistoryEntry: (String) -> Unit = {},
+    onClearNotificationHistory: () -> Unit = {},
+    onSendDemoNotification: () -> Unit = {},
     onPressPower: () -> Unit = {},
     onVolumeUp: () -> Unit = {},
     onVolumeDown: () -> Unit = {},
+    onSetMediaVolume: (Int) -> Unit = {},
+    onSetRingVolume: (Int) -> Unit = {},
+    onSetNotificationVolume: (Int) -> Unit = {},
+    onToggleMuteMedia: () -> Unit = {},
+    onToggleVolumePanelExpanded: () -> Unit = {},
+    onSetVolumeHudInteracting: (Boolean) -> Unit = {},
+    onDismissVolumeHud: () -> Unit = {},
+    onOpenSoundSettings: () -> Unit = {},
     calendarEvents: List<VirtualCalendarEvent> = emptyList(),
     modifier: Modifier = Modifier
 ) {
-    val statusContentColor = if (state.isDarkDisplay || !state.isScreenAwake) {
-        Color.White
-    } else {
-        MaterialTheme.colorScheme.onSurface
-    }
-    val navBgColor = if (state.isDarkDisplay) {
-        BezelInnerObsidian.copy(alpha = 0.84f)
-    } else {
-        Color.White.copy(alpha = 0.88f)
-    }
+    val statusContentColor by animateColorAsState(
+        targetValue = if (state.isDarkDisplay || !state.isScreenAwake) {
+            Color.White
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "virtual_status_content_color"
+    )
+    val statusBarBgColor by animateColorAsState(
+        targetValue = when {
+            state.isDarkDisplay && state.isOledDarkEnabled -> Color.Black.copy(alpha = 0.88f)
+            state.isDarkDisplay -> BezelInnerObsidian.copy(alpha = 0.72f)
+            else -> Color.White.copy(alpha = 0.88f)
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "virtual_status_bg_color"
+    )
+    val navBgColor by animateColorAsState(
+        targetValue = when {
+            state.isDarkDisplay && state.isOledDarkEnabled -> Color.Black.copy(alpha = 0.92f)
+            state.isDarkDisplay -> BezelInnerObsidian.copy(alpha = 0.84f)
+            else -> Color.White.copy(alpha = 0.90f)
+        },
+        animationSpec = tween(durationMillis = 220),
+        label = "virtual_nav_bg_color"
+    )
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -838,10 +949,7 @@ private fun VirtualScreenContent(
                     }
                     shadePullFraction = null
                 },
-                modifier = Modifier.background(
-                    if (state.isDarkDisplay) BezelInnerObsidian.copy(alpha = 0.72f)
-                    else Color.White.copy(alpha = 0.86f)
-                )
+                modifier = Modifier.background(statusBarBgColor)
             )
 
             // Main Display Area (Home + Animated Foreground Layer + Recents + Edge Gestures)
@@ -1010,6 +1118,19 @@ private fun VirtualScreenContent(
                         onToggleAirplaneMode = onToggleAirplaneMode,
                         onOpenSettings = onOpenSettingsFromShade,
                         onPressPower = onPressPower,
+                        onSelectShadeTab = onSelectShadeTab,
+                        onSelectNotificationFilter = onSelectNotificationFilter,
+                        onMarkNotificationRead = onMarkNotificationRead,
+                        onMarkAllNotificationsRead = onMarkAllNotificationsRead,
+                        onReplyToNotification = onReplyToNotification,
+                        onOpenNotificationTarget = onOpenNotificationTarget,
+                        onSnoozeNotification = onSnoozeNotification,
+                        onToggleNotificationHistory = onToggleNotificationHistory,
+                        onRestoreNotificationFromHistory = onRestoreNotificationFromHistory,
+                        onDeleteHistoryEntry = onDeleteHistoryEntry,
+                        onClearNotificationHistory = onClearNotificationHistory,
+                        onLaunchAppFromHistory = onLaunchApp,
+                        onSendDemoNotification = onSendDemoNotification,
                         pullProgress = shadePullFraction,
                         onHandleDragDelta = { deltaY ->
                             val travelPx = (viewportHeightPx * 0.52f).coerceAtLeast(180f)
@@ -1131,12 +1252,18 @@ private fun VirtualScreenContent(
                         .padding(bottom = 14.dp)
                 )
 
-                VolumeHudOverlay(
-                    visible = state.showVolumeHud,
-                    volumePercent = state.mediaVolume,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 10.dp)
+                VolumeControlOverlay(
+                    state = state,
+                    onSetMediaVolume = onSetMediaVolume,
+                    onSetRingVolume = onSetRingVolume,
+                    onSetNotificationVolume = onSetNotificationVolume,
+                    onToggleMuteMedia = onToggleMuteMedia,
+                    onToggleExpanded = onToggleVolumePanelExpanded,
+                    onToggleDoNotDisturb = onToggleDoNotDisturb,
+                    onInteractingChange = onSetVolumeHudInteracting,
+                    onOpenSoundSettings = onOpenSoundSettings,
+                    onDismiss = onDismissVolumeHud,
+                    modifier = Modifier.matchParentSize()
                 )
             }
 
@@ -1420,12 +1547,52 @@ private fun PhysicalSideButton(
     visualHeight: Dp,
     label: String,
     accentColor: Color,
+    pressedAccentColor: Color = ProEduSky,
+    enableHoldRepeat: Boolean = false,
     onClick: () -> Unit,
     testTagName: String
 ) {
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
     val feedback = LocalSimulatorFeedback.current
     val hostView = LocalView.current
+    val latestOnClick by rememberUpdatedState(onClick)
+    var lastPressHapticAt by remember { mutableLongStateOf(0L) }
+    var didHoldRepeat by remember { mutableStateOf(false) }
+
+    LaunchedEffect(interactionSource) {
+        interactionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Press) {
+                didHoldRepeat = false
+                lastPressHapticAt = SystemClock.uptimeMillis()
+                feedback?.trigger(FeedbackCue.HARDWARE_TAP, hostView)
+            }
+        }
+    }
+
+    LaunchedEffect(isPressed, enableHoldRepeat) {
+        if (isPressed && enableHoldRepeat) {
+            delay(360L)
+            while (true) {
+                didHoldRepeat = true
+                feedback?.trigger(FeedbackCue.GESTURE_TICK, hostView)
+                latestOnClick()
+                delay(120L)
+            }
+        }
+    }
+
+    val pressInset by animateDpAsState(
+        targetValue = if (isPressed) (-2.5).dp else 0.dp,
+        animationSpec = spring(stiffness = Spring.StiffnessHigh),
+        label = "hardware_button_press_inset"
+    )
+    val buttonColor by animateColorAsState(
+        targetValue = if (isPressed) pressedAccentColor else accentColor,
+        animationSpec = tween(durationMillis = 90),
+        label = "hardware_button_press_color"
+    )
+
     Box(
         modifier = Modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -1435,8 +1602,15 @@ private fun PhysicalSideButton(
                 indication = ripple(bounded = false, radius = 20.dp),
                 role = Role.Button,
                 onClick = {
-                    feedback?.trigger(FeedbackCue.HARDWARE_TAP, hostView)
-                    onClick()
+                    if (didHoldRepeat) {
+                        didHoldRepeat = false
+                    } else {
+                        val now = SystemClock.uptimeMillis()
+                        if (now - lastPressHapticAt > 140L) {
+                            feedback?.trigger(FeedbackCue.HARDWARE_TAP, hostView)
+                        }
+                        latestOnClick()
+                    }
                 }
             )
             .semantics { contentDescription = label }
@@ -1445,68 +1619,12 @@ private fun PhysicalSideButton(
     ) {
         Box(
             modifier = Modifier
-                .width(5.dp)
+                .offset(x = pressInset)
+                .width(if (isPressed) 6.dp else 5.dp)
                 .height(visualHeight)
                 .clip(RoundedCornerShape(topEnd = 4.dp, bottomEnd = 4.dp))
-                .background(accentColor)
+                .background(buttonColor)
         )
-    }
-}
-
-@Composable
-private fun VolumeHudOverlay(
-    visible: Boolean,
-    volumePercent: Int,
-    modifier: Modifier = Modifier
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(),
-        exit = fadeOut(),
-        modifier = modifier
-    ) {
-        Surface(
-            color = BezelInnerObsidian.copy(alpha = 0.92f),
-            shape = RoundedCornerShape(22.dp),
-            border = BorderStroke(1.dp, ProEduSky.copy(alpha = 0.4f)),
-            tonalElevation = 6.dp,
-            modifier = Modifier.testTag("volume_hud")
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
-                    contentDescription = "Media Volume",
-                    tint = ProEduSky,
-                    modifier = Modifier.size(18.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .width(8.dp)
-                        .height(84.dp)
-                        .clip(CircleShape)
-                        .background(BezelButtonMetal),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .fillMaxHeight(fraction = (volumePercent / 100f).coerceIn(0.05f, 1f))
-                            .clip(CircleShape)
-                            .background(ProEduSky)
-                    )
-                }
-                Text(
-                    text = "$volumePercent%",
-                    color = Color.White,
-                    fontFamily = JetBrainsMonoFontFamily,
-                    fontSize = 10.sp
-                )
-            }
-        }
     }
 }
 

@@ -27,7 +27,9 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AirplanemodeActive
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.DoNotDisturbOn
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Security
@@ -170,6 +172,8 @@ fun VirtualStatusBar(
                 val visibleNotifs = notifications.take(2)
                 visibleNotifs.forEach { notif ->
                     val icon = when (notif.category) {
+                        NotificationCategory.MESSAGES -> Icons.Rounded.ChatBubble
+                        NotificationCategory.CALENDAR -> Icons.Rounded.Event
                         NotificationCategory.SYSTEM -> Icons.Rounded.Notifications
                         NotificationCategory.SECURITY -> Icons.Rounded.Security
                         NotificationCategory.NETWORK -> Icons.Rounded.Wifi

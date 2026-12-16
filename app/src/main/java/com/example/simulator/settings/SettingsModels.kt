@@ -5,6 +5,7 @@ import com.example.R
 import com.example.simulator.model.HomeScreenLayoutState
 import com.example.simulator.model.NavigationMode
 import com.example.simulator.model.RegionalConfig
+import com.example.simulator.model.ThemePreferenceMode
 
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.ObsidianWallpaperBottom
@@ -104,7 +105,12 @@ data class PersistedSettings(
     val region: RegionalConfig = RegionalConfig(),
     val selectedWallpaper: WallpaperOption = WallpaperOption.AURORA,
     val isDarkDisplay: Boolean = true,
+    val themePreferenceMode: ThemePreferenceMode = ThemePreferenceMode.DARK,
+    val isOledDarkEnabled: Boolean = false,
     val isDoNotDisturb: Boolean = false,
+    val isWifiEnabled: Boolean = true,
+    val isBluetoothEnabled: Boolean = true,
+    val selectedWifiSsid: String = "ProEdu-5G",
     val screenBrightness: Float = 0.92f,
     val navigationMode: NavigationMode = NavigationMode.THREE_BUTTON,
     val isFramedMode: Boolean = true,
@@ -269,8 +275,39 @@ enum class SettingsSubScreen(val title: String) {
     WALLPAPER_DISPLAY("Wallpaper & Display"),
     BATTERY("Battery & Power"),
     SOUND("Sound & Vibration"),
-    NETWORK("Network & Public IP"),
-    ABOUT("About Virtual Device")
+    NETWORK("Wi-Fi & Network"),
+    BLUETOOTH("Bluetooth & Devices"),
+    ABOUT("Device Info")
+}
+
+data class WifiNetworkOption(
+    val ssid: String,
+    val bandLabel: String,
+    val securityLabel: String,
+    val signalBars: Int
+)
+
+data class BluetoothAccessoryOption(
+    val id: String,
+    val name: String,
+    val typeLabel: String,
+    val batteryPercent: Int
+)
+
+object ConnectivityCatalog {
+    val wifiNetworks: List<WifiNetworkOption> = listOf(
+        WifiNetworkOption("ProEdu-5G", "5 GHz • Wi-Fi 6E", "WPA3 Personal", 4),
+        WifiNetworkOption("Campus-Guest", "2.4 / 5 GHz", "WPA2 Enterprise", 3),
+        WifiNetworkOption("Studio-Fiber", "6 GHz • Wi-Fi 7", "WPA3 Personal", 4),
+        WifiNetworkOption("Mobile-Hotspot", "2.4 GHz", "WPA2 Personal", 2)
+    )
+
+    val bluetoothAccessories: List<BluetoothAccessoryOption> = listOf(
+        BluetoothAccessoryOption("bt_buds", "Pro Edu Buds Pro", "Audio • AAC / Spatial", 88),
+        BluetoothAccessoryOption("bt_watch", "Pro Watch Ultra", "Wearable • Health Sync", 74),
+        BluetoothAccessoryOption("bt_keyboard", "Keychron K3 Wireless", "Input • HID Keyboard", 95),
+        BluetoothAccessoryOption("bt_speaker", "Studio Mini Speaker", "Media Audio", 62)
+    )
 }
 
 data class PublicIpInfo(
